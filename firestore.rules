@@ -1,0 +1,20 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Données globales (tenants, superadmin, invoices, seed_done)
+    match /_global/{doc} {
+      allow read, write: if true;
+    }
+
+    // Données par tenant
+    match /tenants/{tenantId}/_data/{doc} {
+      allow read, write: if true;
+    }
+
+    // Catch-all sécurisé
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

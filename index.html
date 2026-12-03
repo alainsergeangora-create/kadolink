@@ -313,14 +313,6 @@ const APP_FOOTER = '© 2026 KadoLink v3.9.2 · Powered by Africa Smart Access (A
 // PAYMENT CONFIG
 // ════════════════════════════════════════════════════════════════
 const PAYMENT_CONFIG = {
-  cinetpay: {
-    apikey:      '14052869565c2b6f692ca27.33945474',
-    site_id:     '498340',
-    notify_url:  'https://europe-west1-docupme-62abb.cloudfunctions.net/flutterwaveRouter',
-    return_url:  window.location.origin + '/?payment=success',
-    cancel_url:  window.location.origin + '/?payment=cancel',
-    mode:        'PRODUCTION',
-  },
   flutterwave: {
     public_key:   'FLWPUBK_TEST-SANDBOXDEMOKEY-X',
     redirect_url: window.location.origin + '/?payment=success',
@@ -331,10 +323,11 @@ const PAYMENT_CONFIG = {
 const PLANS = {
   Free:       { label: 'Free',       emoji: '🆓', price: 0,      maxCards: 50,    maxLots: 2,   maxUsers: 1 },
   Access:     { label: 'Access',     emoji: '🔵', price: 9900,   maxCards: 500,   maxLots: 10,  maxUsers: 3 },
-  Regular:    { label: 'Regular',    emoji: '⭐', price: 24900,  maxCards: 2000,  maxLots: 30,  maxUsers: 10 },
-  Pro:        { label: 'Pro',        emoji: '🚀', price: 49900,  maxCards: 10000, maxLots: 100, maxUsers: 25 },
-  Enterprise: { label: 'Enterprise', emoji: '🏆', price: null,   maxCards: null,  maxLots: null, maxUsers: null },
+  Regular:    { label: 'Regular',    emoji: '⭐', price: 24900,  maxCards: 2000,  maxLots: 30,  maxUsers: 10 , stats: true },
+  Pro:        { label: 'Pro',        emoji: '🚀', price: 49900,  maxCards: 10000, maxLots: 100, maxUsers: 25 , stats: true },
+  Enterprise: { label: 'Enterprise', emoji: '🏆', price: null,   maxCards: null,  maxLots: null, maxUsers: null , stats: true },
 };
+const getPlan = t => PLANS[t?.plan] || PLANS.Free;
 
 // ════════════════════════════════════════════════════════════════
 // PAYMENT HELPERS
@@ -346,54 +339,6 @@ const makeTxRef = (tenantId, planKey) =>
 const makeInvoiceId = (tenantId) =>
   `INV-KL-${tenantId}-${Date.now()}`;
 
-const loadCinetPaySDK = () => new Promise((resolve, reject) => {
-  if (window.CinetPay) return resolve(window.CinetPay);
-  const s = document.createElement('script');
-  s.src = 'https://cdn.cinetpay.com/seamless/main.js';
-  s.onload = () => resolve(window.CinetPay);
-  s.onerror = reject;
-  document.head.appendChild(s);
-});
-
-const loadFlutterwaveSDK = () => new Promise((resolve, reject) => {
-  if (window.FlutterwaveCheckout) return resolve(window.FlutterwaveCheckout);
-  const s = document.createElement('script');
-  s.src = 'https://checkout.flutterwave.com/v3.js';
-  s.onload = () => resolve(window.FlutterwaveCheckout);
-  s.onerror = reject;
-  document.head.appendChild(s);
-});
-
-const initCinetPay = async (opts, onSuccess, onError) => {
-  const { tenant, planKey, planPrice, userEmail, userName } = opts;
-  try {
-    const CinetPay = await loadCinetPaySDK();
-    const txRef = makeTxRef(tenant.id, planKey);
-    const cfg = PAYMENT_CONFIG.cinetpay;
-    CinetPay.setConfig({
-      apikey:     cfg.apikey,
-      site_id:    cfg.site_id,
-      notify_url: cfg.notify_url,
-      return_url: cfg.return_url,
-      mode:       cfg.mode,
-    });
-    CinetPay.getCheckout({
-      transaction_id: txRef,
-      amount:         planPrice,
-      currency:       'XOF',
-      channels:       'ALL',
-      description:    `KadoLink - Plan ${planKey} (mensuel)`,
-      customer_email: userEmail || '',
-      customer_name:  userName  || tenant.name,
-      metadata:       JSON.stringify({ tenantId: tenant.id, planKey }),
-    });
-    CinetPay.waitResponse(data => {
-      if (data.status === 'ACCEPTED') onSuccess({ txRef, planKey, gateway: 'cinetpay' });
-      else onError(data.message || 'Paiement refusé');
-    });
-    CinetPay.onError(err => onError(err.message || 'Erreur CinetPay'));
-  } catch (e) { onError(e.message || 'Impossible de charger CinetPay'); }
-};
 
 const initFlutterwave = async (opts, onSuccess, onError) => {
   const { tenant, planKey, planPrice, userEmail, userName } = opts;
@@ -3465,7 +3410,6 @@ const UpgradePage = ({ user, setPage }) => {
   const [payState,   setPayState]   = React.useState('idle');
   const [payMsg,     setPayMsg]     = React.useState('');
   const [payInvoice, setPayInvoice] = React.useState(null);
-  const [gateway,    setGateway]    = React.useState('cinetpay');
 
   const features = [
     { key: 'lots',      label: 'Lots de cartes',  fmt: v => v == null ? 'Illimité' : `${v} max` },
@@ -3501,8 +3445,7 @@ const UpgradePage = ({ user, setPage }) => {
       setPayMsg('Votre plan a été mis à jour vers Free.');
       return;
     }
-    setPayState('loading');
-    setPayMsg('');
+    initFlutterwave(opts, onSuccess, onError);
     const opts = { tenant, planKey, planPrice: plan.price, userEmail: user?.email || '', userName: user?.name || tenant.name };
     const onSuccess = ({ txRef, planKey: pk, gateway: gw }) => {
       const inv = activatePlanLocally(tenant.id, pk, txRef);
@@ -3514,8 +3457,7 @@ const UpgradePage = ({ user, setPage }) => {
       setPayMsg(`Plan ${pk} activé avec succès ! (${gw})`);
     };
     const onError = (msg) => { setPayState('error'); setPayMsg(msg || 'Une erreur est survenue.'); };
-    if (gateway === 'flutterwave') initFlutterwave(opts, onSuccess, onError);
-    else initCinetPay(opts, onSuccess, onError);
+    initFlutterwave(opts, onSuccess, onError);
   };
 
   return (
@@ -3524,20 +3466,6 @@ const UpgradePage = ({ user, setPage }) => {
         <div className="text-sm opacity-80">🔼 Mise à niveau</div>
         <div className="text-2xl font-black mt-1">Choisissez votre plan</div>
         <div className="text-sm opacity-70 mt-1">Plan actuel : {currentPlan.emoji} {currentPlan.label}</div>
-      </div>
-
-      <div className="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm">
-        <div className="text-xs font-bold text-gray-500 mb-2 uppercase tracking-wide">Mode de paiement</div>
-        <div className="flex gap-2">
-          <button onClick={() => setGateway('cinetpay')}
-            className={`flex-1 py-2 rounded-xl text-xs font-bold transition border-2 ${gateway === 'cinetpay' ? 'bg-primary text-white border-primary' : 'bg-white text-gray-600 border-gray-200 hover:border-primary'}`}>
-            📱 Mobile Money (UEMOA)
-          </button>
-          <button onClick={() => setGateway('flutterwave')}
-            className={`flex-1 py-2 rounded-xl text-xs font-bold transition border-2 ${gateway === 'flutterwave' ? 'bg-secondary text-white border-secondary' : 'bg-white text-gray-600 border-gray-200 hover:border-secondary'}`}>
-            💳 Carte / Internat.
-          </button>
-        </div>
       </div>
 
       {payState === 'success' && (
@@ -3556,6 +3484,14 @@ const UpgradePage = ({ user, setPage }) => {
           ❌ {payMsg}
         </div>
       )}
+
+      <div className="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm">
+        <div className="text-xs font-bold text-gray-500 mb-2 uppercase tracking-wide">Mode de paiement</div>
+        <div className="flex items-center gap-2 text-sm text-gray-700">
+          <span className="text-lg">💳</span>
+          <span>Paiement sécurisé via <strong>Flutterwave</strong> — Carte, Mobile Money, Orange Money…</span>
+        </div>
+      </div>
 
       <div className="space-y-3">
         {planOrder.map(planKey => {
@@ -3600,7 +3536,6 @@ const UpgradePage = ({ user, setPage }) => {
                   className={`w-full py-2.5 rounded-xl text-white text-sm font-bold transition
                     ${isEnterprise ? 'bg-yellow-500 hover:bg-yellow-600' :
                       isFree       ? 'bg-gray-400 hover:bg-gray-500' :
-                      gateway === 'flutterwave' ? 'bg-secondary hover:bg-secondary/90' :
                       'bg-primary hover:bg-primary/90'}
                     ${isLoading ? 'opacity-50 cursor-not-allowed' : ''}`}>
                   {isLoading ? '⏳ Paiement en cours…' :
