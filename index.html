@@ -322,7 +322,7 @@ const { useState, useEffect, useRef, useCallback, useMemo, createContext, useCon
 // CONSTANTES
 // ════════════════════════════════════════════════════════════════
 const BRAND = { primary: '#21396D', secondary: '#35A8E0', accent: '#F7D98D' };
-const APP_FOOTER = '© 2026 KadoLink v4.4.2 · Powered by Africa Smart Access (ASA)';
+const APP_FOOTER = '© 2026 KadoLink v4.4.3 · Powered by Africa Smart Access (ASA)';
 const APP_FOOTER_JSX = () => (
   <div className="text-center text-xs text-blue-200/50 space-y-1">
     <div>{APP_FOOTER}</div>
@@ -1457,7 +1457,7 @@ const LandingPage = ({ onLogin, onSignup }) => {
             </div>
           </div>
           <div className="border-t border-gray-800 pt-6 flex flex-col md:flex-row items-center justify-between gap-3 text-xs">
-            <span>© 2026 KadoLink v4.4.2 · Powered by Africa Smart Access (ASA)</span>
+            <span>© 2026 KadoLink v4.4.3 · Powered by Africa Smart Access (ASA)</span>
             <div className="flex gap-4">
               <a href="?page=cgu" className="hover:text-white transition">CGU</a>
               <a href="?page=privacy" className="hover:text-white transition">Confidentialité</a>
@@ -5059,7 +5059,7 @@ const App = () => {
       if (FB_READY && db) {
         try {
           const snap = await db.collection('_global').doc('tenants').get();
-          const firestoreVal = snap.exists ? JSON.parse(snap.data().value || '[]') : [];
+          const _fv = snap.exists ? snap.data().value : []; const firestoreVal = Array.isArray(_fv) ? _fv : (typeof _fv === 'string' ? JSON.parse(_fv || '[]') : []);
           const localTenants = Storage.gget('tenants') || [];
           if (localTenants.length > 0 && firestoreVal.length === 0) {
             console.log('[KadoLink] Force-sync', localTenants.length, 'tenants → Firestore');
