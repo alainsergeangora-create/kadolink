@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#21396D" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>KadoLink v4.4.2 — Plateforme de Cartes Cadeaux</title>
+  <title>KadoLink v4.4.6 — Plateforme de Cartes Cadeaux</title>
   <link rel="manifest" href="/manifest.json" />
 
   <!-- React 18 -->
@@ -60,6 +60,10 @@
   </style>
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <script>
+    // v4.4.6: unregister old SW before registering new one
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then(regs => { regs.forEach(r => r.unregister()); });
+    }
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('/sw.js')
@@ -121,7 +125,13 @@ const Storage = {
   // ── LocalStorage helpers (fallback) ──
   _lsKey: (tenantId, path) => `kl:${tenantId}:${path}`,
   _lsGet: (tenantId, path, def = null) => {
-    try { const v = localStorage.getItem(Storage._lsKey(tenantId, path)); return v ? JSON.parse(v) : def; } catch { return def; }
+    try {
+      const v = localStorage.getItem(Storage._lsKey(tenantId, path));
+      if (!v) return def;
+      let parsed = JSON.parse(v);
+      if (typeof parsed === 'string') { try { parsed = JSON.parse(parsed); } catch {} }
+      return parsed;
+    } catch { return def; }
   },
   _lsSet: (tenantId, path, val) => {
     try { localStorage.setItem(Storage._lsKey(tenantId, path), JSON.stringify(val)); } catch {}
@@ -328,7 +338,7 @@ const { useState, useEffect, useRef, useCallback, useMemo, createContext, useCon
 // CONSTANTES
 // ════════════════════════════════════════════════════════════════
 const BRAND = { primary: '#21396D', secondary: '#35A8E0', accent: '#F7D98D' };
-const APP_FOOTER = '© 2026 KadoLink v4.4.5 · Powered by Africa Smart Access (ASA)';
+const APP_FOOTER = '© 2026 KadoLink v4.4.6 · Powered by Africa Smart Access (ASA)';
 const APP_FOOTER_JSX = () => (
   <div className="text-center text-xs text-blue-200/50 space-y-1">
     <div>{APP_FOOTER}</div>
@@ -619,7 +629,7 @@ const CSVExport = {
   globalBilling: (tenants) => {
     const headers = ['Tenant', 'URL', 'Plan', 'Total cartes', 'Actives', 'Utilisées', 'Valeur totale', 'Valeur encaissée', 'Devise', '% utilisation', 'Nb agents', 'Créé le', 'Statut'];
     const rows = tenants.map(t => {
-      const cards = Storage.get(t.id, 'cards') || [];
+      const rawCards = Storage.get(t.id, 'cards'); const cards = Array.isArray(rawCards) ? rawCards : [];
       const users = Storage.get(t.id, 'users') || [];
       const active = cards.filter(c => c.status === 'ACTIVE').length;
       const redeemed = cards.filter(c => c.status === 'REDEEMED').length;
@@ -1463,7 +1473,7 @@ const LandingPage = ({ onLogin, onSignup }) => {
             </div>
           </div>
           <div className="border-t border-gray-800 pt-6 flex flex-col md:flex-row items-center justify-between gap-3 text-xs">
-            <span>© 2026 KadoLink v4.4.5 · Powered by Africa Smart Access (ASA)</span>
+            <span>© 2026 KadoLink v4.4.6 · Powered by Africa Smart Access (ASA)</span>
             <div className="flex gap-4">
               <a href="?page=cgu" className="hover:text-white transition">CGU</a>
               <a href="?page=privacy" className="hover:text-white transition">Confidentialité</a>
@@ -2022,17 +2032,17 @@ const Topbar = ({ user, page, setCollapsed, collapsed, onLogout }) => {
 // DASHBOARD — SUPER ADMIN
 // ════════════════════════════════════════════════════════════════
 const SuperAdminDashboard = () => {
-  const [tenants, setTenants] = useState(() => Storage.gget('tenants') || []);
+  const [tenants, setTenants] = useState(() => { const v = Storage.gget('tenants'); return Array.isArray(v) ? v : []; });
   const [activeTab, setActiveTab] = useState('overview');
 
   useEffect(() => {
-    const unsub = Storage.subscribeGlobal('tenants', (val) => { if (val) setTenants(val); });
+    const unsub = Storage.subscribeGlobal('tenants', (val) => { if (Array.isArray(val)) setTenants(val); else if (val) setTenants([]); });
     return unsub;
   }, []);
 
   // Calculs consolidés
   const tenantsData = useMemo(() => tenants.map(t => {
-    const cards = Storage.get(t.id, 'cards') || [];
+    const rawCards = Storage.get(t.id, 'cards'); const cards = Array.isArray(rawCards) ? rawCards : [];
     const lots = Storage.get(t.id, 'lots') || [];
     const users = Storage.get(t.id, 'users') || [];
     const active = cards.filter(c => c.status === 'ACTIVE').length;
@@ -3925,14 +3935,14 @@ const UsersPage = ({ user }) => {
 // TENANTS PAGE (super admin)
 // ════════════════════════════════════════════════════════════════
 const TenantsPage = ({ user }) => {
-  const [tenants, setTenants] = useState(() => Storage.gget('tenants') || []);
+  const [tenants, setTenants] = useState(() => { const v = Storage.gget('tenants'); return Array.isArray(v) ? v : []; });
   const [showNew, setShowNew] = useState(false);
   const [editTenant, setEditTenant] = useState(null);
   const [form, setForm] = useState({ name: '', logo: '🎁', currency: 'FCFA', productName: 'Unité', productPrice: 2000, cardAmounts: '10000,20000,50000', alertThreshold: 100, plan: 'Free' });
 
   // Abonnement temps-réel
   useEffect(() => {
-    const unsub = Storage.subscribeGlobal('tenants', (val) => { if (val) setTenants(val); });
+    const unsub = Storage.subscribeGlobal('tenants', (val) => { if (Array.isArray(val)) setTenants(val); else if (val) setTenants([]); });
     return unsub;
   }, []);
 
@@ -4959,7 +4969,7 @@ const PublicVerifyPage = ({ cardId, onBack }) => {
   React.useEffect(() => {
     const tenants = Storage.gget('tenants') || [];
     for (const t of tenants) {
-      const cards = Storage.get(t.id, 'cards') || [];
+      const rawCards = Storage.get(t.id, 'cards'); const cards = Array.isArray(rawCards) ? rawCards : [];
       const card = cards.find(c => c.id === cardId);
       if (card) { setResult({ card, tenant: t }); return; }
     }
