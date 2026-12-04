@@ -307,7 +307,17 @@ const { useState, useEffect, useRef, useCallback, useMemo, createContext, useCon
 // CONSTANTES
 // ════════════════════════════════════════════════════════════════
 const BRAND = { primary: '#21396D', secondary: '#35A8E0', accent: '#F7D98D' };
-const APP_FOOTER = '© 2026 KadoLink v3.9.2 · Powered by Africa Smart Access (ASA)';
+const APP_FOOTER = '© 2026 KadoLink v4.0 · Powered by Africa Smart Access (ASA)';
+const APP_FOOTER_JSX = () => (
+  <div className="text-center text-xs text-blue-200/50 space-y-1">
+    <div>{APP_FOOTER}</div>
+    <div className="flex items-center justify-center gap-3">
+      <a href="?page=cgu" className="hover:text-white/70 underline underline-offset-2 transition">CGU</a>
+      <span>·</span>
+      <a href="?page=privacy" className="hover:text-white/70 underline underline-offset-2 transition">Politique de confidentialité</a>
+    </div>
+  </div>
+);
 
 // ════════════════════════════════════════════════════════════════
 // PAYMENT CONFIG
@@ -321,11 +331,11 @@ const PAYMENT_CONFIG = {
 };
 
 const PLANS = {
-  Free:       { label: 'Free',       emoji: '🆓', price: 0,      maxCards: 50,    maxLots: 2,   maxUsers: 1 },
-  Access:     { label: 'Access',     emoji: '🔵', price: 9900,   maxCards: 500,   maxLots: 10,  maxUsers: 3 },
-  Regular:    { label: 'Regular',    emoji: '⭐', price: 24900,  maxCards: 2000,  maxLots: 30,  maxUsers: 10 , stats: true },
-  Pro:        { label: 'Pro',        emoji: '🚀', price: 49900,  maxCards: 10000, maxLots: 100, maxUsers: 25 , stats: true },
-  Enterprise: { label: 'Enterprise', emoji: '🏆', price: null,   maxCards: null,  maxLots: null, maxUsers: null , stats: true },
+  Free:       { label: 'Free',       emoji: '🆓', price: 0,      maxCards: 50,    maxLots: 2,   maxUsers: 1,  maxProducts: 1 },
+  Access:     { label: 'Access',     emoji: '🔵', price: 9900,   maxCards: 500,   maxLots: 10,  maxUsers: 3,  maxProducts: 1 },
+  Regular:    { label: 'Regular',    emoji: '⭐', price: 24900,  maxCards: 2000,  maxLots: 30,  maxUsers: 10 , stats: true, maxProducts: 5 },
+  Pro:        { label: 'Pro',        emoji: '🚀', price: 49900,  maxCards: 10000, maxLots: 100, maxUsers: 25 , stats: true, maxProducts: 20 },
+  Enterprise: { label: 'Enterprise', emoji: '🏆', price: null,   maxCards: null,  maxLots: null, maxUsers: null , stats: true, maxProducts: null },
 };
 const getPlan = t => PLANS[t?.plan] || PLANS.Free;
 
@@ -424,6 +434,78 @@ const checkAndAutoRenew = (tenant) => {
     }
   }
 };
+
+/** Crée un tenant + admin user depuis le formulaire de signup public */
+const createTenantFromSignup = async ({ shopName, email, pin, planKey, txRef }) => {
+  const slug = shopName.toLowerCase().replace(/[^a-z0-9]/g, '').substring(0, 16) + Date.now().toString().slice(-4);
+  const tenantId = slug;
+  const matricule = 'ADM-' + slug.substring(0, 8).toUpperCase();
+  const now = new Date();
+  const nextMonth = new Date(now);
+  nextMonth.setMonth(nextMonth.getMonth() + 1);
+
+  const newTenant = {
+    id: tenantId,
+    name: shopName,
+    slug: tenantId,
+    logo: '🎁',
+    colors: { primary: BRAND.primary, secondary: BRAND.secondary },
+    currency: 'FCFA',
+    productName: 'Cadeau',
+    productPrice: 2000,
+    cardAmounts: [10000, 20000, 50000],
+    alertThreshold: 100,
+    plan: planKey,
+    planActivatedAt: planKey !== 'Free' ? now.toISOString() : null,
+    planRenewAt:     planKey !== 'Free' ? nextMonth.toISOString() : null,
+    email: email,
+    active: true,
+    createdAt: new Date().toISOString().split('T')[0],
+    selfOnboarded: true,
+  };
+
+  const adminUser = {
+    id: 'u-' + Date.now(),
+    matricule: matricule,
+    pin: pin,
+    role: 'admin',
+    name: 'Admin ' + shopName,
+    email: email,
+    mustChangePin: false,
+    active: true,
+  };
+
+  const tenants = Storage.gget('tenants') || [];
+  tenants.push(newTenant);
+  Storage.gset('tenants', tenants);
+  Storage.set(tenantId, 'users', [adminUser]);
+
+  if (planKey !== 'Free' && txRef) {
+    activatePlanLocally(tenantId, planKey, txRef);
+  }
+
+  if (FB_READY) {
+    await FirebaseAuth.createAccount(matricule, pin, tenantId).catch(() => {});
+    await Storage._syncGlobalToFirestore('tenants', tenants).catch(() => {});
+    await Storage._syncToFirestore(tenantId, 'users', [adminUser]).catch(() => {});
+  }
+
+  return { tenant: newTenant, user: { ...adminUser, tenantId, tenantName: shopName, tenant: newTenant } };
+};
+
+/** Retourne vrai si le plan du tenant est expiré */
+const isPlanExpired = (tenant) => {
+  if (!tenant || !tenant.plan || tenant.plan === 'Free') return false;
+  if (!tenant.planRenewAt) return false;
+  return new Date() > new Date(tenant.planRenewAt);
+};
+
+/** Nb de jours avant expiration (négatif si expiré, null si Free/pas de date) */
+const daysUntilExpiry = (tenant) => {
+  if (!tenant || !tenant.planRenewAt || tenant.plan === 'Free') return null;
+  return Math.ceil((new Date(tenant.planRenewAt) - new Date()) / 86400000);
+};
+
 const today = () => new Date().toISOString().split('T')[0];
 
 const fmtAmount = (n, currency = 'FCFA') => {
@@ -571,7 +653,7 @@ const initSeedData = async () => {
   if (tenants.length === 0) {
     const demoTenant = {
       id: 'parfumselite', name: 'Parfums Élite', slug: 'parfumselite',
-      logo: '🌸', url: 'parfumselite.kadolink.ci',
+      logo: '🌸',
       colors: { primary: BRAND.primary, secondary: BRAND.secondary },
       currency: 'FCFA', productName: 'Parfum',
       productPrice: 2000,
@@ -677,6 +759,32 @@ const TRANSLATIONS = {
     loading: 'Chargement…', no_data: 'Aucune donnée', error: 'Erreur',
     of: 'sur', cards_unit: 'cartes', sale: 'vente', sales: 'ventes',
     language: 'Langue',
+    pin_updated: 'PIN mis à jour avec succès !',
+    pin_current: 'PIN actuel', pin_current_ph: 'Votre PIN actuel',
+    pin_new_label: 'Nouveau PIN', pin_new_ph: 'Minimum 4 caractères',
+    pin_confirm_label: 'Confirmer le nouveau PIN', pin_confirm_ph: 'Répétez le nouveau PIN',
+    pin_new_pass: 'Nouveau PIN / Mot de passe',
+    pin_new_pass2: 'Nouveau PIN / mot de passe',
+    pin_temp_label: 'Nouveau PIN temporaire *', pin_temp_ph: '4-6 caractères',
+    stat_total_cards: 'Total cartes', stat_active_cards: 'Cartes actives',
+    stat_total_lots: 'Total lots', stat_team: 'Équipe',
+    tenants: 'Tenants', stat_tenants_active: 'Tenants actifs', stat_encaissees: 'Encaissées', plan_product_unlimited: 'Illimité', plan_product_limit: 'Produits configurables',
+    stat_taux_global: 'Taux global', stat_valeur_emise: 'Valeur émise',
+    stat_valeur_encaissee: 'Valeur encaissée',
+    scan_code_card: 'Code carte',
+    add_user_title: 'Ajouter un utilisateur', full_name_label: 'Nom complet *',
+    lot_name_label: 'Nom du lot *', expiry_date_label: "Date d'expiration",
+    tenant_name_label: 'Nom du tenant *', tenant_name2_label: 'Nom affiché',
+    unit_price_label: 'Prix unitaire', unit_price2_label: 'Prix unitaire produit',
+    card_amounts_label: 'Montants des cartes (séparés par virgule)',
+    card_amounts2_label: 'Montants des cartes (virgule)',
+    card_amounts3_label: 'Montants des cartes',
+    alert_threshold_label: 'Seuil alerte stock', alert_threshold2_label: 'Seuil alerte stock *',
+    plan_select_label: 'Plan', product_select_label: 'Produit',
+    export_locked_msg: 'Export CSV non inclus dans le plan',
+    export_full_label: 'Export complet des cartes',
+    quit_kiosk_title: 'Quitter le kiosque',
+    status_cancelled_label: 'Annulée',
   },
   en: {
     // Nav / pages
@@ -724,6 +832,32 @@ const TRANSLATIONS = {
     loading: 'Loading…', no_data: 'No data', error: 'Error',
     of: 'of', cards_unit: 'cards', sale: 'sale', sales: 'sales',
     language: 'Language',
+    pin_updated: 'PIN updated successfully!',
+    pin_current: 'Current PIN', pin_current_ph: 'Your current PIN',
+    pin_new_label: 'New PIN', pin_new_ph: 'Minimum 4 characters',
+    pin_confirm_label: 'Confirm new PIN', pin_confirm_ph: 'Repeat new PIN',
+    pin_new_pass: 'New PIN / Password',
+    pin_new_pass2: 'New PIN / password',
+    pin_temp_label: 'New temporary PIN *', pin_temp_ph: '4-6 characters',
+    stat_total_cards: 'Total cards', stat_active_cards: 'Active cards',
+    stat_total_lots: 'Total batches', stat_team: 'Team',
+    tenants: 'Tenants', stat_tenants_active: 'Active tenants', stat_encaissees: 'Redeemed', plan_product_unlimited: 'Unlimited', plan_product_limit: 'Configurable products',
+    stat_taux_global: 'Global rate', stat_valeur_emise: 'Issued value',
+    stat_valeur_encaissee: 'Redeemed value',
+    scan_code_card: 'Card code',
+    add_user_title: 'Add a user', full_name_label: 'Full name *',
+    lot_name_label: 'Batch name *', expiry_date_label: 'Expiry date',
+    tenant_name_label: 'Tenant name *', tenant_name2_label: 'Display name',
+    unit_price_label: 'Unit price', unit_price2_label: 'Product unit price',
+    card_amounts_label: 'Card amounts (comma separated)',
+    card_amounts2_label: 'Card amounts (comma)',
+    card_amounts3_label: 'Card amounts',
+    alert_threshold_label: 'Stock alert threshold', alert_threshold2_label: 'Stock alert threshold *',
+    plan_select_label: 'Plan', product_select_label: 'Product',
+    export_locked_msg: 'CSV export not included in plan',
+    export_full_label: 'Full card export',
+    quit_kiosk_title: 'Exit kiosk',
+    status_cancelled_label: 'Cancelled',
   },
 };
 
@@ -740,6 +874,14 @@ const LangProvider = ({ children }) => {
   };
   const t = (key, fallback) => TRANSLATIONS[lang]?.[key] ?? TRANSLATIONS['fr']?.[key] ?? fallback ?? key;
   return <LangContext.Provider value={{ lang, t, setLang }}>{children}</LangContext.Provider>;
+};
+
+// Helper global i18n pour composants sans useLang
+const gt = (key, fb) => {
+  try {
+    const lang = localStorage.getItem('kl:lang') || 'fr';
+    return TRANSLATIONS[lang]?.[key] ?? TRANSLATIONS['fr']?.[key] ?? fb ?? key;
+  } catch { return TRANSLATIONS['fr']?.[key] ?? fb ?? key; }
 };
 
 // ════════════════════════════════════════════════════════════════
@@ -842,6 +984,10 @@ const StatCard = ({ label, value, icon, color = 'primary', sub }) => (
 const GiftCardVisual = ({ card, tenant, size = 'normal' }) => {
   const qrRef = useRef(null);
   const qrInstance = useRef(null);
+  const branding = tenant ? (Storage.get(tenant.id, 'branding') || {}) : {};
+  const PRIMARY   = branding.primary   || BRAND.primary;
+  const SECONDARY = branding.secondary || BRAND.secondary;
+  const LOGO      = branding.logo      || null;
 
   useEffect(() => {
     if (!qrRef.current || !card) return;
@@ -858,12 +1004,12 @@ const GiftCardVisual = ({ card, tenant, size = 'normal' }) => {
 
   return (
     <div id={`card-${card?.id}`} className={`${w} ${statusColors[card?.status] || ''} rounded-2xl overflow-hidden shadow-lg`}
-      style={{ background: `linear-gradient(135deg, ${tenant?.colors?.primary || BRAND.primary} 0%, ${tenant?.colors?.secondary || BRAND.secondary} 100%)`, aspectRatio: '1.6/1', minHeight: size === 'small' ? '160px' : '200px' }}>
+      style={{ background: `linear-gradient(135deg, ${PRIMARY} 0%, ${SECONDARY} 100%)`, aspectRatio: '1.6/1', minHeight: size === 'small' ? '160px' : '200px' }}>
       <div className="card-shine w-full h-full flex flex-col justify-between relative" style={{ padding: size === 'small' ? '10px 12px' : '14px 16px' }}>
         {/* Header */}
         <div className="flex items-start justify-between">
           <div>
-            <div className="text-white/70 text-xs font-medium">{tenant?.logo || '🎁'} {tenant?.name || 'KadoLink'}</div>
+            <div className="text-white/70 text-xs font-medium flex items-center gap-1">{LOGO ? <img src={LOGO} alt="logo" className="w-4 h-4 object-contain inline-block" /> : (tenant?.logo || '🎁')}{' '}{tenant?.name || 'KadoLink'}</div>
             <div className="text-white font-black mt-0.5" style={{ fontSize: size === 'small' ? '1rem' : '1.25rem' }}>{fmtAmount(card?.amount, tenant?.currency)}</div>
           </div>
           <div className="text-right">
@@ -893,6 +1039,441 @@ const GiftCardVisual = ({ card, tenant, size = 'normal' }) => {
     </div>
   );
 };
+
+// ════════════════════════════════════════════════════════════════
+// LOGIN PAGE
+// ════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════════
+// EXPIRATION BANNER
+// ═══════════════════════════════════════════════════════════════════
+const ExpirationBanner = ({ tenant, onRenew }) => {
+  const days = daysUntilExpiry(tenant);
+  if (days === null || days > 7) return null;
+  if (days <= 0) {
+    return (
+      <div style={{background:'#dc2626'}} className="text-white px-4 py-2 flex items-center justify-between gap-3 text-sm font-semibold">
+        <span>⛔ Plan <strong>{tenant.plan}</strong> expiré — création de cartes suspendue.</span>
+        <button onClick={onRenew} className="bg-white text-red-600 px-3 py-1 rounded-lg font-bold text-xs hover:bg-red-50 whitespace-nowrap">
+          Renouveler →
+        </button>
+      </div>
+    );
+  }
+  const bg = days <= 2 ? '#dc2626' : '#f97316';
+  return (
+    <div style={{background:bg}} className="text-white px-4 py-2 flex items-center justify-between gap-3 text-sm font-semibold">
+      <span>⚠️ Plan <strong>{tenant.plan}</strong> expire dans <strong>{days}j</strong>.</span>
+      <button onClick={onRenew} className="bg-white text-orange-600 px-3 py-1 rounded-lg font-bold text-xs hover:bg-orange-50 whitespace-nowrap">
+        Renouveler →
+      </button>
+    </div>
+  );
+};
+
+// ═══════════════════════════════════════════════════════════════════
+// SIGNUP PAGE — self-onboarding public
+// ═══════════════════════════════════════════════════════════════════
+const SignupPage = ({ onSignupDone }) => {
+  const [step, setStep] = React.useState('form');
+  const [form, setForm] = React.useState({ shopName:'', email:'', pin:'', pin2:'', planKey:'Free' });
+  const [error, setError] = React.useState('');
+  const [loading, setLoading] = React.useState(false);
+  const [createdUser, setCreatedUser] = React.useState(null);
+
+  const planKeys = Object.keys(PLANS).filter(k => k !== 'Enterprise');
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    if (!form.shopName.trim()) return setError('Nom de boutique requis');
+    if (!form.email.trim() || !form.email.includes('@')) return setError('Email invalide');
+    if (form.pin.length < 4) return setError('PIN minimum 4 caractères');
+    if (form.pin !== form.pin2) return setError('Les PINs ne correspondent pas');
+    setLoading(true);
+
+    if (form.planKey === 'Free') {
+      try {
+        const r = await createTenantFromSignup({ shopName: form.shopName.trim(), email: form.email.trim(), pin: form.pin, planKey: 'Free', txRef: null });
+        setCreatedUser(r.user); setStep('success');
+      } catch(err) { setError(err.message || 'Erreur'); }
+      setLoading(false); return;
+    }
+
+    const plan = PLANS[form.planKey];
+    const tempTxRef = makeTxRef('signup', form.planKey);
+    try {
+      await initFlutterwave(
+        { amount: plan.price, currency:'XOF', email: form.email.trim(), name: form.shopName.trim(), phone:'',
+          description: 'KadoLink — Plan ' + plan.label + ' (1 mois)', txRef: tempTxRef, planKey: form.planKey },
+        async (payResult) => {
+          try {
+            const r = await createTenantFromSignup({ shopName: form.shopName.trim(), email: form.email.trim(), pin: form.pin, planKey: form.planKey, txRef: payResult.txRef });
+            setCreatedUser(r.user); setStep('success');
+          } catch(e2) { setError('Paiement OK mais erreur: ' + (e2.message||'')); }
+          setLoading(false);
+        },
+        (errMsg) => { setError(errMsg || 'Paiement annulé'); setLoading(false); }
+      );
+    } catch(err) { setError(err.message || 'Erreur paiement'); setLoading(false); }
+  };
+
+  if (step === 'success' && createdUser) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center p-6"
+        style={{background:'linear-gradient(135deg,#21396D 0%,#35A8E0 100%)'}}>
+        <div className="bg-white rounded-2xl shadow-2xl p-8 max-w-sm w-full text-center">
+          <div className="text-6xl mb-4">🎉</div>
+          <h2 className="text-2xl font-black text-gray-800 mb-2">Compte créé !</h2>
+          <p className="text-gray-600 mb-5">Boutique <strong>{createdUser.tenantName}</strong> activée.</p>
+          <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 mb-6 text-left">
+            <p className="text-xs font-bold text-blue-700 mb-2 uppercase tracking-wide">Vos identifiants de connexion</p>
+            <p className="text-sm text-gray-800 mb-1">Matricule : <strong className="font-mono bg-gray-100 px-2 py-0.5 rounded">{createdUser.matricule}</strong></p>
+            <p className="text-sm text-gray-800">PIN : <strong className="font-mono bg-gray-100 px-2 py-0.5 rounded">{'*'.repeat((createdUser.pin||'----').length)}</strong></p>
+            <p className="text-xs text-orange-600 mt-3 font-medium">⚠️ Notez ces identifiants — ils ne seront plus affichés.</p>
+          </div>
+          <button onClick={() => onSignupDone(createdUser)}
+            className="w-full py-3 rounded-xl font-bold text-white text-base"
+            style={{background:'linear-gradient(135deg,#21396D,#35A8E0)'}}>
+            Accéder à mon espace →
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen flex flex-col items-center justify-center p-4"
+      style={{background:'linear-gradient(135deg,#21396D 0%,#35A8E0 100%)'}}>
+      <div className="text-center mb-6">
+        <div className="text-5xl mb-2">🎁</div>
+        <div className="font-black text-3xl text-white mb-1">Kado<span style={{color:'#F7D98D'}}>Link</span></div>
+        <p className="text-blue-200 text-sm">Créez votre boutique de cartes cadeaux</p>
+      </div>
+      <div className="bg-white rounded-2xl shadow-2xl p-6 w-full max-w-md">
+        <h2 className="text-xl font-black text-gray-800 mb-5 text-center">Créer mon compte</h2>
+        {error && <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg px-4 py-3 mb-4 text-sm">{error}</div>}
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-1">Nom de votre boutique *</label>
+            <input type="text" value={form.shopName} onChange={e=>setForm({...form,shopName:e.target.value})}
+              placeholder="Ex: Parfums Élite CI"
+              className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400" />
+          </div>
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-1">Email *</label>
+            <input type="email" value={form.email} onChange={e=>setForm({...form,email:e.target.value})}
+              placeholder="contact@maboutique.com"
+              className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400" />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-1">PIN *</label>
+              <input type="password" autoComplete="new-password" value={form.pin} maxLength={8} onChange={e=>setForm({...form,pin:e.target.value})}
+                placeholder="4–8 chiffres"
+                className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400" />
+            </div>
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-1">Confirmer PIN *</label>
+              <input type="password" autoComplete="new-password" value={form.pin2} maxLength={8} onChange={e=>setForm({...form,pin2:e.target.value})}
+                placeholder="••••••"
+                className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400" />
+            </div>
+          </div>
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-2">Choisir votre plan</label>
+            <div className="grid grid-cols-2 gap-2">
+              {planKeys.map(key => {
+                const p = PLANS[key];
+                const sel = form.planKey === key;
+                return (
+                  <button key={key} type="button" onClick={()=>setForm({...form,planKey:key})}
+                    className={'rounded-xl border-2 p-3 text-left transition-all ' + (sel ? 'border-blue-500 bg-blue-50' : 'border-gray-200 hover:border-gray-300')}>
+                    <div className="text-xl">{p.emoji}</div>
+                    <div className="font-bold text-sm">{p.label}</div>
+                    <div className="text-xs text-gray-500 font-medium mt-0.5">
+                      {p.price === 0 ? 'Gratuit' : (p.price/1000).toFixed(1) + 'k FCFA/mois'}
+                    </div>
+                    <div className="text-xs text-gray-400 mt-0.5">{p.maxCards ? p.maxCards + ' cartes' : '∞ cartes'}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          {form.planKey !== 'Free' && (
+            <div className="bg-blue-50 rounded-lg px-4 py-3 text-sm">
+              <span className="font-semibold text-blue-800">{PLANS[form.planKey]?.emoji} Plan {form.planKey} — {(PLANS[form.planKey]?.price/1000).toFixed(1)}k FCFA/mois</span>
+              <span className="text-blue-500 ml-2">· Flutterwave</span>
+            </div>
+          )}
+          <button type="submit" disabled={loading}
+            className="w-full py-3 rounded-xl font-bold text-white text-base mt-1 disabled:opacity-50"
+            style={{background:'linear-gradient(135deg,#21396D,#35A8E0)'}}>
+            {loading ? '⏳ Traitement...' : (form.planKey === 'Free' ? 'Créer mon compte gratuit →' : 'Payer et activer →')}
+          </button>
+        </form>
+        <p className="text-center text-sm text-gray-500 mt-4">
+          Déjà un compte ? <a href={window.location.origin} className="text-blue-600 font-semibold hover:underline">Se connecter</a>
+        </p>
+      </div>
+    </div>
+  );
+};
+
+// ════════════════════════════════════════════════════════════════
+// LANDING PAGE PROFESSIONNELLE
+// ════════════════════════════════════════════════════════════════
+const LandingPage = ({ onLogin, onSignup }) => {
+  const plans = Object.entries(PLANS).filter(([k]) => k !== 'Enterprise');
+  const faq = [
+    { q: "Comment créer ma boutique ?", a: "Cliquez sur « Créer une boutique gratuite », remplissez votre nom de boutique, email et PIN. En moins de 60 secondes votre espace est actif." },
+    { q: "Puis-je essayer gratuitement ?", a: "Oui. Le plan Free est sans limite de durée. Il vous permet de créer jusqu'à 50 cartes et 2 lots pour tester la plateforme sans engagement." },
+    { q: "Comment fonctionne la validation des cartes ?", a: "Chaque carte porte un QR code unique signé cryptographiquement. Vos agents scannent la carte sur smartphone — même sans connexion — et la transaction est enregistrée dès que le réseau est disponible." },
+    { q: "Mes données sont-elles sécurisées ?", a: "Oui. Les données sont hébergées sur Firebase (Google Cloud), isolées par tenant, et les QR codes sont protégés par HMAC-SHA256. Aucun accès croisé entre boutiques n'est possible." },
+    { q: "Comment passer à un plan supérieur ?", a: "Depuis votre tableau de bord, rendez-vous sur « Mon Plan » et choisissez l'offre souhaitée. Le paiement se fait en ligne via Flutterwave (carte bancaire, Mobile Money)." },
+    { q: "Puis-je personnaliser les cartes à mes couleurs ?", a: "Oui. Dans les paramètres de votre boutique vous pouvez uploader votre logo, choisir vos couleurs, et voir un aperçu live de vos cartes avant génération." },
+    { q: "Que se passe-t-il si mon plan expire ?", a: "Votre tableau de bord reste accessible et vos cartes déjà émises continuent d'être scannables. Seule la création de nouveaux lots est suspendue jusqu'au renouvellement." },
+    { q: "Avez-vous une offre pour les grandes entreprises ?", a: "Oui. L'offre Enterprise est sur mesure : cartes illimitées, utilisateurs illimités, intégration API, accompagnement dédié. Contactez-nous au +225 07 20 76 63 78." },
+  ];
+
+  return (
+    <div className="min-h-screen bg-white">
+      <nav className="fixed top-0 left-0 right-0 z-50 bg-white/95 backdrop-blur-sm border-b border-gray-100 shadow-sm">
+        <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="text-2xl">🎁</span>
+            <span className="font-black text-xl" style={{color:'#21396D'}}>Kado<span style={{color:'#35A8E0'}}>Link</span></span>
+          </div>
+          <div className="hidden md:flex items-center gap-6 text-sm font-medium text-gray-600">
+            <a href="#features" className="hover:text-blue-600 transition">Fonctionnalités</a>
+            <a href="#plans" className="hover:text-blue-600 transition">Tarifs</a>
+            <a href="#faq" className="hover:text-blue-600 transition">FAQ</a>
+            <a href="#contact" className="hover:text-blue-600 transition">Contact</a>
+          </div>
+          <div className="flex items-center gap-2">
+            <button onClick={onLogin} className="text-sm font-semibold text-gray-700 px-3 py-1.5 rounded-lg hover:bg-gray-100 transition">Se connecter</button>
+            <button onClick={onSignup} className="text-sm font-bold text-white px-4 py-1.5 rounded-lg shadow transition hover:opacity-90" style={{background:'linear-gradient(135deg,#21396D,#35A8E0)'}}>Essai gratuit →</button>
+          </div>
+        </div>
+      </nav>
+
+      <section className="pt-24 pb-20 px-4 text-center" style={{background:'linear-gradient(160deg,#21396D 0%,#35A8E0 55%,#4FC3F7 100%)'}}>
+        <div className="max-w-4xl mx-auto">
+          <div className="inline-flex items-center gap-2 bg-white/15 text-white text-xs font-semibold px-4 py-2 rounded-full mb-6 backdrop-blur-sm">🚀 Plateforme SaaS · Prêt en 60 secondes</div>
+          <h1 className="text-4xl md:text-6xl font-black text-white leading-tight mb-6">Gérez vos cartes cadeaux<br/><span style={{color:'#F7D98D'}}>comme un pro</span></h1>
+          <p className="text-blue-100 text-lg md:text-xl max-w-2xl mx-auto mb-8 leading-relaxed">Créez, émettez et validez des cartes cadeaux sécurisées par QR code. Solution multi-boutiques, zéro installation, 100 % en ligne.</p>
+          <div className="flex flex-col sm:flex-row gap-3 justify-center">
+            <button onClick={onSignup} className="inline-flex items-center justify-center gap-2 bg-white font-black text-lg px-8 py-4 rounded-2xl shadow-xl hover:shadow-2xl transition transform hover:-translate-y-0.5" style={{color:'#21396D'}}>✨ Créer ma boutique gratuitement</button>
+            <button onClick={onLogin} className="inline-flex items-center justify-center gap-2 bg-white/15 hover:bg-white/25 text-white font-semibold text-lg px-8 py-4 rounded-2xl backdrop-blur-sm transition">🚀 Se connecter</button>
+          </div>
+          <p className="text-blue-200/70 text-sm mt-4">Aucune carte bancaire requise · Plan gratuit disponible</p>
+        </div>
+      </section>
+
+      <section className="py-10 bg-white border-b border-gray-100">
+        <div className="max-w-5xl mx-auto px-4 grid grid-cols-2 md:grid-cols-4 gap-6 text-center">
+          {[{n:"50k+",l:"Cartes émises"},{n:"< 60s",l:"Activation boutique"},{n:"99.9%",l:"Disponibilité"},{n:"5 plans",l:"Du Free à l'Enterprise"}].map(({n,l}) => (
+            <div key={l}><div className="text-3xl font-black" style={{color:'#21396D'}}>{n}</div><div className="text-sm text-gray-500 mt-1">{l}</div></div>
+          ))}
+        </div>
+      </section>
+
+      <section id="features" className="py-20 px-4 bg-gray-50">
+        <div className="max-w-6xl mx-auto">
+          <div className="text-center mb-12">
+            <h2 className="text-3xl md:text-4xl font-black text-gray-900 mb-4">Tout ce dont vous avez besoin</h2>
+            <p className="text-gray-500 text-lg max-w-xl mx-auto">Une plateforme complète pour émettre, suivre et valider vos cartes cadeaux en toute sécurité.</p>
+          </div>
+          <div className="grid md:grid-cols-3 gap-6">
+            {[
+              {emoji:"🎁",title:"Génération de lots",desc:"Créez des lots numérotés de cartes cadeaux en quelques clics. Export PDF/PNG/JPEG instantané pour impression."},
+              {emoji:"📱",title:"Scan QR hors-ligne",desc:"Vos agents valident les cartes même sans connexion. Synchronisation automatique dès que le réseau revient."},
+              {emoji:"🔐",title:"Sécurité HMAC-SHA256",desc:"Chaque QR code est signé cryptographiquement. Zéro risque de contrefaçon ou de double utilisation."},
+              {emoji:"📊",title:"Dashboard en temps réel",desc:"Suivez les stocks, les scans, les alertes de seuil et les statistiques par lot depuis un seul tableau de bord."},
+              {emoji:"🎨",title:"Branding personnalisé",desc:"Uploadez votre logo, choisissez vos couleurs. Vos cartes sont à l'image de votre boutique."},
+              {emoji:"👥",title:"Multi-utilisateurs",desc:"Créez des comptes Admin, Agent terrain et Partenaire commercial avec des droits distincts."},
+              {emoji:"💳",title:"Paiement intégré",desc:"Flutterwave intégré pour activer ou renouveler votre abonnement directement depuis la plateforme."},
+              {emoji:"🌍",title:"Multi-boutiques",desc:"Gérez plusieurs enseignes depuis un seul compte Super Admin. Données strictement isolées."},
+              {emoji:"📅",title:"Expiration gérée",desc:"Définissez des dates d'expiration par lot. Rappels automatiques avant la fin de validité."},
+            ].map(({emoji,title,desc}) => (
+              <div key={title} className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 hover:shadow-md transition">
+                <div className="text-3xl mb-3">{emoji}</div>
+                <h3 className="font-bold text-gray-900 mb-2">{title}</h3>
+                <p className="text-gray-500 text-sm leading-relaxed">{desc}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section id="plans" className="py-20 px-4 bg-white">
+        <div className="max-w-5xl mx-auto">
+          <div className="text-center mb-12">
+            <h2 className="text-3xl md:text-4xl font-black text-gray-900 mb-4">Des offres pour chaque besoin</h2>
+            <p className="text-gray-500 text-lg">Commencez gratuitement, évoluez sans contrainte.</p>
+          </div>
+          <div className="grid md:grid-cols-4 gap-4">
+            {plans.map(([key, p]) => {
+              const isPro = key === 'Pro';
+              return (
+                <div key={key} className={'rounded-2xl p-5 border-2 flex flex-col ' + (isPro ? 'border-blue-500 shadow-xl relative' : 'border-gray-200')}>
+                  {isPro && <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-blue-500 text-white text-xs font-bold px-3 py-1 rounded-full whitespace-nowrap">⭐ Populaire</div>}
+                  <div className="text-3xl mb-2">{p.emoji}</div>
+                  <div className="font-black text-lg text-gray-900">{p.label}</div>
+                  <div className="text-2xl font-black mt-2 mb-1" style={{color:'#21396D'}}>
+                    {p.price === 0 ? 'Gratuit' : (p.price/1000).toFixed(0) + 'k'}
+                    {p.price > 0 && <span className="text-sm font-normal text-gray-400"> FCFA/mois</span>}
+                  </div>
+                  <ul className="text-xs text-gray-500 space-y-1 mt-3 mb-5 flex-1">
+                    <li>✓ {p.maxCards ? p.maxCards.toLocaleString() + ' cartes max' : 'Cartes illimitées'}</li>
+                    <li>✓ {p.maxLots ? p.maxLots + ' lots max' : 'Lots illimités'}</li>
+                    <li>✓ {p.maxUsers ? p.maxUsers + ' utilisateurs' : 'Utilisateurs illimités'}</li>
+                    {p.stats && <li>✓ Statistiques avancées</li>}
+                  </ul>
+                  <button onClick={onSignup} className={'w-full py-2 rounded-xl font-bold text-sm transition ' + (isPro ? 'text-white hover:opacity-90' : 'border-2 border-gray-200 text-gray-700 hover:border-blue-400 hover:text-blue-600')} style={isPro ? {background:'linear-gradient(135deg,#21396D,#35A8E0)'} : {}}>
+                    {p.price === 0 ? 'Commencer' : 'Choisir ce plan'}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+          <p className="text-center text-sm text-gray-400 mt-6">Besoin d'une offre Enterprise sur mesure ? <button onClick={() => { window.location.href='#contact'; }} className="text-blue-600 font-semibold hover:underline">Contactez-nous</button></p>
+        </div>
+      </section>
+
+      <section id="faq" className="py-20 px-4 bg-gray-50">
+        <div className="max-w-3xl mx-auto">
+          <div className="text-center mb-12"><h2 className="text-3xl md:text-4xl font-black text-gray-900 mb-4">Questions fréquentes</h2></div>
+          <div className="space-y-3">
+            {faq.map(({q,a}, i) => (
+              <details key={i} className="bg-white rounded-2xl border border-gray-100 shadow-sm group">
+                <summary className="px-6 py-4 font-semibold text-gray-800 cursor-pointer list-none flex items-center justify-between gap-3 hover:text-blue-600 transition">
+                  <span>{q}</span><span className="text-gray-400 group-open:rotate-180 transition-transform text-lg flex-shrink-0">▾</span>
+                </summary>
+                <div className="px-6 pb-4 text-sm text-gray-600 leading-relaxed border-t border-gray-50 pt-3">{a}</div>
+              </details>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section id="contact" className="py-20 px-4" style={{background:'linear-gradient(135deg,#21396D 0%,#35A8E0 100%)'}}>
+        <div className="max-w-4xl mx-auto text-center">
+          <h2 className="text-3xl md:text-4xl font-black text-white mb-4">Parlons de votre projet</h2>
+          <p className="text-blue-200 text-lg mb-10 max-w-xl mx-auto">Notre équipe est disponible pour vous accompagner dans la mise en place de votre solution cartes cadeaux.</p>
+          <div className="grid md:grid-cols-3 gap-4 mb-10">
+            {[
+              {emoji:"📞",label:"Téléphone",val:"+225 07 20 76 63 78",href:"tel:+2250720766378"},
+              {emoji:"📧",label:"Commercial",val:"infos@kadolink.shop",href:"mailto:infos@kadolink.shop"},
+              {emoji:"💬",label:"Support",val:"support@kadolink.shop",href:"mailto:support@kadolink.shop"},
+            ].map(({emoji,label,val,href}) => (
+              <a key={label} href={href} className="bg-white/15 hover:bg-white/25 backdrop-blur-sm rounded-2xl p-5 text-white transition group">
+                <div className="text-3xl mb-2">{emoji}</div>
+                <div className="text-xs text-blue-200 uppercase tracking-wide font-semibold mb-1">{label}</div>
+                <div className="font-bold group-hover:underline">{val}</div>
+              </a>
+            ))}
+          </div>
+          <button onClick={onSignup} className="inline-flex items-center gap-2 bg-white font-black text-lg px-10 py-4 rounded-2xl shadow-xl hover:shadow-2xl transition transform hover:-translate-y-0.5" style={{color:'#21396D'}}>✨ Créer ma boutique gratuitement</button>
+        </div>
+      </section>
+
+      <footer className="bg-gray-900 text-gray-400 py-10 px-4">
+        <div className="max-w-6xl mx-auto">
+          <div className="grid md:grid-cols-4 gap-8 mb-8">
+            <div>
+              <div className="flex items-center gap-2 mb-3"><span className="text-xl">🎁</span><span className="font-black text-white text-lg">Kado<span style={{color:'#35A8E0'}}>Link</span></span></div>
+              <p className="text-xs leading-relaxed">Plateforme SaaS de gestion de cartes cadeaux sécurisées. Propulsé par Africa Smart Access (ASA).</p>
+            </div>
+            <div>
+              <h4 className="text-white font-bold mb-3 text-sm">Produit</h4>
+              <ul className="text-xs space-y-2">
+                <li><a href="#features" className="hover:text-white transition">Fonctionnalités</a></li>
+                <li><a href="#plans" className="hover:text-white transition">Tarifs</a></li>
+                <li><a href="#faq" className="hover:text-white transition">FAQ</a></li>
+              </ul>
+            </div>
+            <div>
+              <h4 className="text-white font-bold mb-3 text-sm">Légal</h4>
+              <ul className="text-xs space-y-2">
+                <li><a href="?page=cgu" className="hover:text-white transition">CGU</a></li>
+                <li><a href="?page=privacy" className="hover:text-white transition">Politique de confidentialité</a></li>
+              </ul>
+            </div>
+            <div>
+              <h4 className="text-white font-bold mb-3 text-sm">Contact</h4>
+              <ul className="text-xs space-y-2">
+                <li><a href="tel:+2250720766378" className="hover:text-white transition">+225 07 20 76 63 78</a></li>
+                <li><a href="mailto:infos@kadolink.shop" className="hover:text-white transition">infos@kadolink.shop</a></li>
+                <li><a href="mailto:contact@kadolink.shop" className="hover:text-white transition">contact@kadolink.shop</a></li>
+                <li><a href="mailto:support@kadolink.shop" className="hover:text-white transition">support@kadolink.shop</a></li>
+              </ul>
+            </div>
+          </div>
+          <div className="border-t border-gray-800 pt-6 flex flex-col md:flex-row items-center justify-between gap-3 text-xs">
+            <span>© 2026 KadoLink v4.0 · Powered by Africa Smart Access (ASA)</span>
+            <div className="flex gap-4">
+              <a href="?page=cgu" className="hover:text-white transition">CGU</a>
+              <a href="?page=privacy" className="hover:text-white transition">Confidentialité</a>
+            </div>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+};
+
+// ════════════════════════════════════════════════════════════════
+// CGU PAGE
+// ════════════════════════════════════════════════════════════════
+const CGUPage = ({ onBack }) => (
+  <div className="min-h-screen bg-gray-50">
+    <div className="sticky top-0 z-10 bg-white border-b border-gray-100 shadow-sm px-4 py-3 flex items-center gap-3">
+      <button onClick={onBack} className="text-blue-600 font-semibold text-sm hover:underline">← Retour</button>
+      <span className="font-bold text-gray-800">Conditions Générales d'Utilisation</span>
+    </div>
+    <div className="max-w-3xl mx-auto px-4 py-10 text-gray-700 space-y-6">
+      <h1 className="text-2xl font-black text-gray-900">Conditions Générales d'Utilisation — KadoLink</h1>
+      <p className="text-sm text-gray-500">Dernière mise à jour : Décembre 2026</p>
+      <section><h2 className="text-lg font-bold text-gray-800 mt-6 mb-2">1. Objet</h2><p>Les présentes Conditions Générales d'Utilisation (CGU) définissent les modalités d'accès et d'utilisation de la plateforme KadoLink, service SaaS de gestion de cartes cadeaux édité par Africa Smart Access (ASA), société domiciliée à Abidjan, Côte d'Ivoire.</p></section>
+      <section><h2 className="text-lg font-bold text-gray-800 mt-6 mb-2">2. Accès au service</h2><p>L'accès à KadoLink est réservé aux professionnels (commerçants, enseignes, réseaux de distribution) disposant d'un compte actif. Chaque tenant (boutique) est identifié par un identifiant unique et dispose d'un espace de données strictement isolé.</p><p className="mt-2">L'inscription est possible via le formulaire disponible sur <strong>kadolink.shop/?page=signup</strong>. L'utilisateur s'engage à fournir des informations exactes et à maintenir ses identifiants de connexion confidentiels.</p></section>
+      <section><h2 className="text-lg font-bold text-gray-800 mt-6 mb-2">3. Plans d'abonnement</h2><p>KadoLink propose plusieurs formules d'abonnement mensuel (Free, Access, Regular, Pro, Enterprise). Les tarifs sont affichés en FCFA et peuvent évoluer avec un préavis de 30 jours. Le plan Free est sans engagement et sans limite de durée dans les limites de quotas définis.</p><p className="mt-2">Les paiements sont effectués via la passerelle Flutterwave. Tout abonnement payé est non remboursable sauf disposition contraire de la réglementation applicable.</p></section>
+      <section><h2 className="text-lg font-bold text-gray-800 mt-6 mb-2">4. Utilisation des cartes cadeaux</h2><p>Les cartes cadeaux générées sur KadoLink sont à usage unique. Toute tentative de duplication, de falsification ou de réutilisation frauduleuse d'un QR code est strictement interdite et peut donner lieu à des poursuites judiciaires.</p></section>
+      <section><h2 className="text-lg font-bold text-gray-800 mt-6 mb-2">5. Disponibilité et maintenance</h2><p>ASA s'engage à maintenir la disponibilité de KadoLink à hauteur de 99,5 % par mois. Des interruptions planifiées de maintenance peuvent survenir, annoncées avec un préavis de 24 h minimum sauf urgence.</p></section>
+      <section><h2 className="text-lg font-bold text-gray-800 mt-6 mb-2">6. Propriété intellectuelle</h2><p>L'ensemble des éléments constituant KadoLink (interface, code source, marque, logo) est la propriété exclusive d'Africa Smart Access. Toute reproduction, copie ou exploitation sans autorisation préalable est interdite.</p></section>
+      <section><h2 className="text-lg font-bold text-gray-800 mt-6 mb-2">7. Responsabilités</h2><p>ASA ne peut être tenu responsable des dommages directs ou indirects résultant d'une utilisation incorrecte du service, d'une perte de connexion, ou d'une interruption imprévue du service. L'utilisateur est seul responsable de la gestion de ses lots de cartes et de la formation de ses agents.</p></section>
+      <section><h2 className="text-lg font-bold text-gray-800 mt-6 mb-2">8. Résiliation</h2><p>L'utilisateur peut résilier son compte à tout moment depuis les paramètres de son espace. ASA se réserve le droit de suspendre ou supprimer tout compte en cas de violation des présentes CGU.</p></section>
+      <section><h2 className="text-lg font-bold text-gray-800 mt-6 mb-2">9. Droit applicable</h2><p>Les présentes CGU sont soumises au droit ivoirien. En cas de litige, les parties rechercheront une solution amiable avant tout recours judiciaire. À défaut, les tribunaux compétents d'Abidjan seront saisis.</p></section>
+      <section><h2 className="text-lg font-bold text-gray-800 mt-6 mb-2">10. Contact</h2><p>Pour toute question : <a href="mailto:contact@kadolink.shop" className="text-blue-600 hover:underline">contact@kadolink.shop</a> · +225 07 20 76 63 78</p></section>
+    </div>
+    <div className="text-center py-6 text-xs text-gray-400">© 2026 KadoLink · Powered by Africa Smart Access (ASA)</div>
+  </div>
+);
+
+// ════════════════════════════════════════════════════════════════
+// POLITIQUE DE CONFIDENTIALITÉ
+// ════════════════════════════════════════════════════════════════
+const PrivacyPage = ({ onBack }) => (
+  <div className="min-h-screen bg-gray-50">
+    <div className="sticky top-0 z-10 bg-white border-b border-gray-100 shadow-sm px-4 py-3 flex items-center gap-3">
+      <button onClick={onBack} className="text-blue-600 font-semibold text-sm hover:underline">← Retour</button>
+      <span className="font-bold text-gray-800">Politique de Confidentialité</span>
+    </div>
+    <div className="max-w-3xl mx-auto px-4 py-10 text-gray-700 space-y-6">
+      <h1 className="text-2xl font-black text-gray-900">Politique de Confidentialité — KadoLink</h1>
+      <p className="text-sm text-gray-500">Dernière mise à jour : Décembre 2026</p>
+      <section><h2 className="text-lg font-bold text-gray-800 mt-6 mb-2">1. Responsable du traitement</h2><p>Africa Smart Access (ASA) — Abidjan, Côte d'Ivoire — est responsable du traitement des données collectées via la plateforme KadoLink.</p></section>
+      <section><h2 className="text-lg font-bold text-gray-800 mt-6 mb-2">2. Données collectées</h2><p>Lors de la création de votre compte, nous collectons :</p><ul className="list-disc list-inside mt-2 space-y-1 text-sm"><li>Nom de la boutique et identifiant unique tenant</li><li>Adresse email de l'administrateur</li><li>Données d'utilisation (lots créés, scans effectués, statistiques d'activité)</li><li>Informations de paiement (traitées exclusivement par Flutterwave — ASA ne stocke aucune donnée bancaire)</li></ul></section>
+      <section><h2 className="text-lg font-bold text-gray-800 mt-6 mb-2">3. Finalités du traitement</h2><ul className="list-disc list-inside space-y-1 text-sm"><li>Fourniture et amélioration du service KadoLink</li><li>Gestion des abonnements et de la facturation</li><li>Support client et résolution d'incidents</li><li>Envoi de communications liées au service (alertes, renouvellements)</li></ul></section>
+      <section><h2 className="text-lg font-bold text-gray-800 mt-6 mb-2">4. Hébergement et sécurité</h2><p>Les données sont hébergées sur <strong>Firebase / Google Cloud Platform</strong> (serveurs Europe). L'accès aux données est strictement isolé par tenant. Les QR codes sont protégés par une signature HMAC-SHA256.</p></section>
+      <section><h2 className="text-lg font-bold text-gray-800 mt-6 mb-2">5. Conservation des données</h2><p>Les données sont conservées pendant la durée de vie du compte, plus 12 mois après résiliation. Les logs de scan sont conservés 24 mois pour des raisons d'audit.</p></section>
+      <section><h2 className="text-lg font-bold text-gray-800 mt-6 mb-2">6. Partage de données</h2><p>Nous ne vendons jamais vos données. Elles peuvent être partagées uniquement avec :</p><ul className="list-disc list-inside mt-2 space-y-1 text-sm"><li><strong>Flutterwave</strong> : pour le traitement des paiements</li><li><strong>Google Firebase</strong> : pour l'hébergement et l'authentification</li><li>Les autorités compétentes si la loi l'exige</li></ul></section>
+      <section><h2 className="text-lg font-bold text-gray-800 mt-6 mb-2">7. Vos droits</h2><p>Conformément à la réglementation applicable, vous disposez des droits d'accès, rectification, effacement, portabilité et opposition. Pour exercer ces droits : <a href="mailto:contact@kadolink.shop" className="text-blue-600 hover:underline">contact@kadolink.shop</a></p></section>
+      <section><h2 className="text-lg font-bold text-gray-800 mt-6 mb-2">8. Cookies</h2><p>KadoLink utilise le stockage local (<code>localStorage</code>) uniquement pour maintenir votre session de connexion. Aucun cookie publicitaire ou de tracking tiers n'est utilisé.</p></section>
+      <section><h2 className="text-lg font-bold text-gray-800 mt-6 mb-2">9. Contact</h2><p>Pour toute question : <a href="mailto:contact@kadolink.shop" className="text-blue-600 hover:underline">contact@kadolink.shop</a> · +225 07 20 76 63 78</p></section>
+    </div>
+    <div className="text-center py-6 text-xs text-gray-400">© 2026 KadoLink · Powered by Africa Smart Access (ASA)</div>
+  </div>
+);
 
 // ════════════════════════════════════════════════════════════════
 // LOGIN PAGE
@@ -969,6 +1550,14 @@ const LoginPage = ({ onLogin }) => {
         <div className="text-5xl mb-3">🎁</div>
         <Logo size="lg" />
         <p className="text-blue-200 text-sm mt-2">Plateforme de gestion des cartes cadeaux</p>
+        <div className="mt-3 flex flex-col sm:flex-row items-center justify-center gap-2">
+          <a href="?page=landing" className="inline-block bg-white/15 hover:bg-white/25 text-white text-xs font-semibold px-4 py-2 rounded-full transition">
+            🌐 Découvrir KadoLink
+          </a>
+          <a href="?page=signup" className="inline-block bg-white/20 hover:bg-white/30 text-white text-xs font-semibold px-4 py-2 rounded-full transition">
+            ✨ Créer une boutique gratuite
+          </a>
+        </div>
         {!FB_READY && (
           <div className="mt-3 bg-white/10 rounded-xl px-4 py-2 text-xs text-white/70">
             💡 Mode démo — données locales
@@ -1004,7 +1593,7 @@ const LoginPage = ({ onLogin }) => {
         </div>
       </div>
 
-      <p className="text-blue-200/50 text-xs mt-6">{APP_FOOTER}</p>
+      <APP_FOOTER_JSX />
     </div>
   );
 };
@@ -1058,17 +1647,17 @@ const ChangePinPage = ({ user, onDone, voluntary = false }) => {
         {success ? (
           <div className="text-center py-4">
             <div className="text-3xl mb-2">✅</div>
-            <div className="text-green-600 font-semibold">PIN mis à jour avec succès !</div>
+            <div className="text-green-600 font-semibold">{gt('pin_updated')}</div>
           </div>
         ) : (
           <>
             {error && <div className="mb-3"><Alert type="error">{error}</Alert></div>}
             <form onSubmit={handleSubmit} className="space-y-3">
-              <Input label="PIN actuel" type="password" placeholder="Votre PIN actuel"
+              <Input {...{label:gt('pin_current'), type:'password', placeholder:gt('pin_current_ph')}}
                 value={form.currentPin} onChange={e => setForm(f => ({...f, currentPin: e.target.value}))} required />
-              <Input label="Nouveau PIN" type="password" placeholder="Minimum 4 caractères"
+              <Input {...{label:gt('pin_new_label'), type:'password', placeholder:gt('pin_new_ph')}}
                 value={form.newPin} onChange={e => setForm(f => ({...f, newPin: e.target.value}))} required />
-              <Input label="Confirmer le nouveau PIN" type="password" placeholder="Répétez le nouveau PIN"
+              <Input {...{label:gt('pin_confirm_label'), type:'password', placeholder:gt('pin_confirm_ph')}}
                 value={form.confirm} onChange={e => setForm(f => ({...f, confirm: e.target.value}))} required />
               <Btn type="submit" className="w-full" loading={loading}>Mettre à jour le PIN</Btn>
             </form>
@@ -1090,7 +1679,7 @@ const ChangePinPage = ({ user, onDone, voluntary = false }) => {
         </div>
         {error && <div className="mb-4"><Alert type="error">{error}</Alert></div>}
         <form onSubmit={handleSubmit} className="space-y-4">
-          <Input label="Nouveau PIN / Mot de passe" type="password" placeholder="Minimum 4 caractères"
+          <Input {...{label:gt('pin_new_pass'), type:'password', placeholder:gt('pin_new_ph')}}
             value={form.newPin} onChange={e => setForm(f => ({...f, newPin: e.target.value}))} required />
           <Input label="Confirmer" type="password" placeholder="Répétez le PIN"
             value={form.confirm} onChange={e => setForm(f => ({...f, confirm: e.target.value}))} required />
@@ -1116,9 +1705,9 @@ const useNotifications = (user) => {
     const exp = cards.filter(c => c.status === 'EXPIRED');
     if (exp.length) list.push({ id:'exp', type:'warn', icon:'⏰', msg:`${exp.length} carte${exp.length>1?'s':''} expirée${exp.length>1?'s':''}` });
     lots.filter(l=>l.expiresAt&&new Date(l.expiresAt)>now&&new Date(l.expiresAt)<=in7)
-        .forEach(l=>list.push({ id:`lot-${l.id}`, type:'orange', icon:'\U0001f514', msg:`Lot "${l.name}" expire dans <7j` }));
+        .forEach(l=>list.push({ id:`lot-${l.id}`, type:'orange', icon:'🔔', msg:`Lot "${l.name}" expire dans <7j` }));
     const active = cards.filter(c=>c.status==='ACTIVE').length;
-    if (active<10&&cards.length>0) list.push({ id:'stock', type:'red', icon:'\U0001f534', msg:`Stock bas : ${active} carte${active>1?'s':''} active${active>1?'s':''}` });
+    if (active<10&&cards.length>0) list.push({ id:'stock', type:'red', icon:'🔴', msg:`Stock bas : ${active} carte${active>1?'s':''} active${active>1?'s':''}` });
     setNotifs(list);
   }, [user?.tenantId]);
   return notifs;
@@ -1131,7 +1720,7 @@ const NotifBell = ({ user }) => {
     <div className="relative">
       <button onClick={() => setOpen(o=>!o)}
         className="relative w-9 h-9 rounded-xl flex items-center justify-center hover:bg-gray-100 active:scale-95" title="Notifications">
-        <span className="text-lg">\U0001f514</span>
+        <span className="text-lg">🔔</span>
         {count>0&&<span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] rounded-full flex items-center justify-center text-white font-black animate-pulse"
           style={{background:'#E53E3E',fontSize:10,padding:'0 3px'}}>{count}</span>}
       </button>
@@ -1160,6 +1749,7 @@ const NotifBell = ({ user }) => {
 
 const Sidebar = ({ user, page, setPage, collapsed, setCollapsed }) => {
   const { tenant } = useApp();
+  const brandingLogo = tenant ? (Storage.get(tenant.id, 'branding') || {}).logo : null;
 
   const navItems = useMemo(() => {
     if (user.role === 'superadmin') return [
@@ -1207,14 +1797,22 @@ const Sidebar = ({ user, page, setPage, collapsed, setCollapsed }) => {
         <div className={`flex items-center px-4 py-5 border-b border-white/10 ${collapsed ? 'lg:justify-center' : ''}`}>
           {!collapsed ? (
             <div className="flex items-center gap-3">
-              <span className="text-2xl">{tenant?.logo || '🎁'}</span>
+              <div className="w-9 h-9 rounded-lg bg-white/20 flex items-center justify-center overflow-hidden flex-shrink-0">
+                {brandingLogo
+                  ? <img src={brandingLogo} alt="logo" className="w-full h-full object-contain" />
+                  : <span className="text-2xl">{tenant?.logo || '🎁'}</span>}
+              </div>
               <div>
                 <div className="font-black text-lg leading-tight">Kado<span style={{color:'#F7D98D'}}>Link</span></div>
                 <div className="text-xs text-blue-200 truncate max-w-[140px]">{tenant?.name || 'Super Admin'}</div>
               </div>
             </div>
           ) : (
-            <span className="text-2xl hidden lg:block">{tenant?.logo || '🎁'}</span>
+            <div className="w-8 h-8 rounded-lg bg-white/20 flex items-center justify-center overflow-hidden hidden lg:flex">
+              {brandingLogo
+                ? <img src={brandingLogo} alt="logo" className="w-full h-full object-contain" />
+                : <span className="text-xl">{tenant?.logo || '🎁'}</span>}
+            </div>
           )}
         </div>
 
@@ -1275,7 +1873,7 @@ const Topbar = ({ user, page, setCollapsed, collapsed, onLogout }) => {
 
       <div className="flex-1">
         <h1 className="font-bold text-primary text-sm sm:text-base">{pageLabels[page] || page}</h1>
-        {tenant && <p className="text-xs text-gray-400 hidden sm:block">{tenant.name} · {tenant.url}</p>}
+        {tenant && <p className="text-xs text-gray-400 hidden sm:block">{tenant.name}</p>}
       </div>
 
       {(user.role === 'admin' || user.role === 'partner') && <NotifBell user={user} />}
@@ -1414,10 +2012,10 @@ const SuperAdminDashboard = () => {
         <div className="space-y-4">
           {/* KPIs globaux */}
           <div className="grid grid-cols-2 gap-3">
-            <StatCard label="Tenants" value={tenantsData.length} icon="🏢" />
-            <StatCard label="Total cartes" value={totalCards} icon="🎁" color="secondary" />
-            <StatCard label="Actives" value={totalActive} icon="✅" />
-            <StatCard label="Utilisées" value={totalRedeemed} icon="✔️" color="secondary" />
+            <StatCard label={gt('tenants')} value={tenantsData.length} icon="🏢" />
+            <StatCard label={gt('stat_total_cards')} value={totalCards} icon="🎁" color="secondary" />
+            <StatCard label={gt('active_cards')} value={totalActive} icon="✅" />
+            <StatCard label={gt('redeemed_cards')} value={totalRedeemed} icon="✔️" color="secondary" />
           </div>
 
           {/* Taux global */}
@@ -1766,10 +2364,10 @@ const AdminDashboard = ({ user }) => {
       )}
 
       <div className="grid grid-cols-2 gap-3">
-        <StatCard label="Cartes actives" value={stats.active} icon="🟢" />
-        <StatCard label="Utilisées" value={stats.redeemed} icon="✔️" color="secondary" />
-        <StatCard label="Total lots" value={lots.length} icon="📦" />
-        <StatCard label="Équipe" value={users.length} icon="👥" />
+        <StatCard label={gt('stat_active_cards')} value={stats.active} icon="🟢" />
+        <StatCard label={gt('redeemed_cards')} value={stats.redeemed} icon="✔️" color="secondary" />
+        <StatCard label={gt('stat_total_lots')} value={lots.length} icon="📦" />
+        <StatCard label={gt('stat_team')} value={users.length} icon="👥" />
       </div>
 
       <div className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100">
@@ -1911,7 +2509,7 @@ const KioskPage = ({ user, setPage }) => {
           onClick={() => setPage('dashboard')}
           className="ml-6 px-4 py-2 rounded-xl text-sm font-medium transition-all hover:opacity-80 active:scale-95"
           style={{ background: 'rgba(255,255,255,0.08)', color: '#F7D98D', border: '1px solid rgba(247,217,141,0.3)' }}
-          title="Quitter le kiosque"
+          {...{title:gt('quit_kiosk_title')}}
         >✕ Quitter</button>
       </div>
 
@@ -1970,7 +2568,7 @@ const KioskPage = ({ user, setPage }) => {
 
             {/* Code carte */}
             <div className="text-center">
-              <div className="text-xs text-gray-500 uppercase tracking-widest mb-1">Code carte</div>
+              <div className="text-xs text-gray-500 uppercase tracking-widest mb-1">{gt('scan_code_card')}</div>
               <div className="font-mono text-lg font-semibold tracking-wider"
                 style={{ color: '#35A8E0' }}>{card.id}</div>
             </div>
@@ -2153,7 +2751,7 @@ const AgentDashboard = ({ user, setPage }) => {
       <div className="grid grid-cols-3 gap-3">
         <StatCard label="Assignées" value={stats.total} icon="🎁" />
         <StatCard label="Actives" value={stats.active} icon="🟢" />
-        <StatCard label="Utilisées" value={stats.redeemed} icon="✔️" color="secondary" />
+        <StatCard label={gt('redeemed_cards')} value={stats.redeemed} icon="✔️" color="secondary" />
       </div>
 
       {/* Objectif du mois */}
@@ -2313,14 +2911,14 @@ const LotsPage = ({ user }) => {
     <div className="p-4 space-y-4 fade-in">
       <div className="flex items-center justify-between">
         <h2 className="font-bold text-primary text-lg">Lots de cartes</h2>
-        <Btn onClick={() => setShowNew(true)}>+ Nouveau lot</Btn>
+        <Btn onClick={() => { if (isPlanExpired(tenant)) return alert('⛔ Plan expiré.\nRenouvelez votre abonnement pour créer de nouveaux lots.'); setShowNew(true); }}>+ Nouveau lot</Btn>
       </div>
 
       {lots.length === 0 ? (
         <div className="text-center py-16 text-gray-400">
           <div className="text-5xl mb-3">📦</div>
           <div>Aucun lot créé</div>
-          <Btn className="mt-4" onClick={() => setShowNew(true)}>Créer le premier lot</Btn>
+          <Btn className="mt-4" onClick={() => { if (isPlanExpired(tenant)) return alert('⛔ Plan expiré.\nRenouvelez votre abonnement pour créer de nouveaux lots.'); setShowNew(true); }}>Créer le premier lot</Btn>
         </div>
       ) : (
         <div className="space-y-3">
@@ -2403,7 +3001,7 @@ const LotsPage = ({ user }) => {
       {showNew && (
         <Modal title="Créer un nouveau lot" onClose={() => setShowNew(false)} wide>
           <div className="space-y-4">
-            <Input label="Nom du lot *" value={form.name}
+            <Input label={gt('lot_name_label')} value={form.name}
               onChange={e => setForm(f => ({...f, name: e.target.value}))} />
             <Select label="Assigner à *" value={form.assignedTo}
               onChange={e => setForm(f => ({...f, assignedTo: e.target.value}))}>
@@ -2434,7 +3032,7 @@ const LotsPage = ({ user }) => {
               <label htmlFor="hasExpiry" className="text-sm text-gray-700">Avec date d'expiration</label>
             </div>
             {form.hasExpiry && (
-              <Input label="Date d'expiration" type="date" value={form.expiresAt}
+              <Input label={gt('expiry_date_label')} type="date" value={form.expiresAt}
                 min={today()}
                 onChange={e => setForm(f => ({...f, expiresAt: e.target.value}))} />
             )}
@@ -2662,7 +3260,7 @@ const CardsPage = ({ user }) => {
         yy += 7;
 
         const statusColor = { ACTIVE: GREEN, REDEEMED: ORANGE, CANCELLED: RED, EXPIRED: [120,120,120] };
-        const statusLabel = { ACTIVE: 'Active', REDEEMED: 'Utilisée', CANCELLED: 'Annulée', EXPIRED: 'Expirée' };
+        const statusLabel = { ACTIVE: gt('active'), REDEEMED: gt('redeemed'), CANCELLED: gt('status_cancelled_label'), EXPIRED: gt('expired') };
 
         for (let i = 0; i < lotCards.length; i++) {
           if (yy > H - 25) {
@@ -2990,7 +3588,7 @@ const ScannerPage = ({ user }) => {
 
   return (
     <div className="p-4 space-y-4 fade-in">
-      <h2 className="font-bold text-primary text-lg">Scanner une carte</h2>
+      <h2 className="font-bold text-primary text-lg">{gt('scan_title')}</h2>
 
       {result && (
         <div className={`rounded-2xl p-5 text-center fade-in ${result.ok ? 'bg-green-50 border border-green-200' : 'bg-red-50 border border-red-200'}`}>
@@ -3185,9 +3783,9 @@ const UsersPage = ({ user }) => {
       )}
 
       {showNew && (
-        <Modal title="Ajouter un utilisateur" onClose={() => setShowNew(false)}>
+        <Modal {...{title:gt('add_user_title')}} onClose={() => setShowNew(false)}>
           <div className="space-y-4">
-            <Input label="Nom complet *" value={form.name} onChange={e => setForm(f => ({...f, name: e.target.value}))} />
+            <Input label={gt('full_name_label')} value={form.name} onChange={e => setForm(f => ({...f, name: e.target.value}))} />
             <Select label="Rôle *" value={form.role} onChange={e => setForm(f => ({...f, role: e.target.value}))}>
               <option value="agent">Agent commercial</option>
               <option value="partner">Partenaire commercial</option>
@@ -3207,7 +3805,7 @@ const UsersPage = ({ user }) => {
         <Modal title={`Réinitialiser PIN — ${resetPinUser.name}`} onClose={() => setResetPinUser(null)}>
           <div className="space-y-4">
             <Alert type="warn">L'utilisateur devra changer ce PIN temporaire à sa prochaine connexion.</Alert>
-            <Input label="Nouveau PIN temporaire *" type="text" placeholder="4-6 caractères"
+            <Input {...{label:gt('pin_temp_label'), type:'text', placeholder:gt('pin_temp_ph')}}
               value={newTempPin} onChange={e => setNewTempPin(e.target.value)} />
             <div className="flex gap-3">
               <Btn variant="outline" onClick={() => setResetPinUser(null)} className="flex-1">Annuler</Btn>
@@ -3243,7 +3841,6 @@ const TenantsPage = ({ user }) => {
     const amounts = form.cardAmounts.split(',').map(a => parseInt(a.trim())).filter(Boolean);
     const t = {
       id: slug, name: form.name, slug, logo: form.logo,
-      url: `${slug}.kadolink.ci`,
       colors: { primary: BRAND.primary, secondary: BRAND.secondary },
       currency: form.currency, productName: form.productName,
       productPrice: parseInt(form.productPrice),
@@ -3266,7 +3863,7 @@ const TenantsPage = ({ user }) => {
     }
     setShowNew(false);
     setForm({ name: '', logo: '🎁', currency: 'FCFA', productName: 'Unité', productPrice: 2000, cardAmounts: '10000,20000,50000', alertThreshold: 100, plan: 'Free' });
-    alert(`✅ Tenant créé !\nURL : ${slug}.kadolink.ci\nAdmin : ${adminMat} / PIN : ${adminPin}`);
+    alert(`✅ Tenant créé !\nAdmin : ${adminMat} / PIN : ${adminPin}`);
   };
 
   const toggleActive = (id) => {
@@ -3350,19 +3947,18 @@ const TenantsPage = ({ user }) => {
       {showNew && (
         <Modal title="Créer un tenant" onClose={() => setShowNew(false)} wide>
           <div className="space-y-3">
-            <Input label="Nom du tenant *" value={form.name} onChange={e => setForm(f => ({...f, name: e.target.value}))} />
-            {form.name && <div className="text-xs text-secondary">URL : {slugify(form.name)}.kadolink.ci</div>}
+            <Input label={gt('tenant_name_label')} value={form.name} onChange={e => setForm(f => ({...f, name: e.target.value}))} />
             <div className="grid grid-cols-2 gap-3">
               <Input label="Logo (emoji)" value={form.logo} onChange={e => setForm(f => ({...f, logo: e.target.value}))} />
               <Input label="Devise" value={form.currency} onChange={e => setForm(f => ({...f, currency: e.target.value}))} />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <Input label="Produit" value={form.productName} onChange={e => setForm(f => ({...f, productName: e.target.value}))} />
-              <Input label="Prix unitaire" type="number" value={form.productPrice} onChange={e => setForm(f => ({...f, productPrice: e.target.value}))} />
+              <Input label={gt('unit_price_label')} type="number" value={form.productPrice} onChange={e => setForm(f => ({...f, productPrice: e.target.value}))} />
             </div>
-            <Input label="Montants des cartes (séparés par virgule)" value={form.cardAmounts} onChange={e => setForm(f => ({...f, cardAmounts: e.target.value}))} />
+            <Input label={gt('card_amounts_label')} value={form.cardAmounts} onChange={e => setForm(f => ({...f, cardAmounts: e.target.value}))} />
             <div className="grid grid-cols-2 gap-3">
-              <Input label="Seuil alerte stock" type="number" value={form.alertThreshold} onChange={e => setForm(f => ({...f, alertThreshold: e.target.value}))} />
+              <Input label={gt('alert_threshold_label')} type="number" value={form.alertThreshold} onChange={e => setForm(f => ({...f, alertThreshold: e.target.value}))} />
               <Select label="Plan" value={form.plan} onChange={e => setForm(f => ({...f, plan: e.target.value}))}>
                 <option>Free</option><option>Pro</option><option>Enterprise</option>
               </Select>
@@ -3380,11 +3976,11 @@ const TenantsPage = ({ user }) => {
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <Input label="Logo" value={editTenant.logo} onChange={e => setEditTenant(t => ({...t, logo: e.target.value}))} />
-              <Input label="Prix unitaire produit" type="number" value={editTenant.productPrice} onChange={e => setEditTenant(t => ({...t, productPrice: e.target.value}))} />
+              <Input label={gt('unit_price2_label')} type="number" value={editTenant.productPrice} onChange={e => setEditTenant(t => ({...t, productPrice: e.target.value}))} />
             </div>
-            <Input label="Montants des cartes" value={editTenant.cardAmounts} onChange={e => setEditTenant(t => ({...t, cardAmounts: e.target.value}))} />
+            <Input label={gt('card_amounts3_label')} value={editTenant.cardAmounts} onChange={e => setEditTenant(t => ({...t, cardAmounts: e.target.value}))} />
             <div className="grid grid-cols-2 gap-3">
-              <Input label="Seuil alerte stock *" type="number" value={editTenant.alertThreshold} onChange={e => setEditTenant(t => ({...t, alertThreshold: e.target.value}))} />
+              <Input label={gt('alert_threshold2_label')} type="number" value={editTenant.alertThreshold} onChange={e => setEditTenant(t => ({...t, alertThreshold: e.target.value}))} />
               <Select label="Plan" value={editTenant.plan} onChange={e => setEditTenant(t => ({...t, plan: e.target.value}))}>
                 <option>Free</option><option>Pro</option><option>Enterprise</option>
               </Select>
@@ -3599,6 +4195,28 @@ const InvoicesSection = ({ tenantId }) => {
   );
 };
 
+// ── Applique branding dynamiquement via <style> injecté ──
+const applyBrandingToDOM = (b) => {
+  if (!b) return;
+  let el = document.getElementById('__kado_brand__');
+  if (!el) { el = document.createElement('style'); el.id = '__kado_brand__'; document.head.appendChild(el); }
+  el.textContent = `
+    .text-primary { color: ${b.primary} !important; }
+    .bg-primary { background-color: ${b.primary} !important; }
+    .border-primary { border-color: ${b.primary} !important; }
+    .from-primary { --tw-gradient-from: ${b.primary} !important; }
+    .to-primary { --tw-gradient-to: ${b.primary} !important; }
+    .text-secondary { color: ${b.secondary} !important; }
+    .bg-secondary { background-color: ${b.secondary} !important; }
+    .border-secondary { border-color: ${b.secondary} !important; }
+    .from-secondary { --tw-gradient-from: ${b.secondary} !important; }
+    .to-secondary { --tw-gradient-to: ${b.secondary} !important; }
+    .focus\\:border-secondary:focus { border-color: ${b.secondary} !important; }
+    .focus\\:ring-secondary\/20:focus { --tw-ring-color: ${b.secondary}33 !important; }
+    nav, aside { background: linear-gradient(180deg, ${b.primary} 0%, ${b.secondary} 100%) !important; }
+  `;
+};
+
 const SettingsPage = ({ user }) => {
   const { tenant, setTenant } = useApp();
   const [form, setForm] = useState(() => tenant ? {
@@ -3610,6 +4228,83 @@ const SettingsPage = ({ user }) => {
   const [pinForm, setPinForm] = useState({ current: '', newPin: '', confirm: '' });
   const [pinError, setPinError] = useState('');
   const [saved, setSaved] = useState(false);
+
+  // ── Branding state ──
+  const [branding, setBranding] = useState(() => {
+    const b = tenant ? Storage.get(tenant.id, 'branding') : null;
+    return b || { primary: '#21396D', secondary: '#35A8E0', logo: null };
+  });
+  const [extracting, setExtracting] = useState(false);
+
+  // ── Extraction couleurs dominantes depuis image (Canvas API) ──
+  const extractColors = (imgEl) => {
+    return new Promise(resolve => {
+      const canvas = document.createElement('canvas');
+      const SIZE = 80;
+      canvas.width = SIZE; canvas.height = SIZE;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(imgEl, 0, 0, SIZE, SIZE);
+      const data = ctx.getImageData(0, 0, SIZE, SIZE).data;
+      // Échantillonnage pixels (skip transparents)
+      const pixels = [];
+      for (let i = 0; i < data.length; i += 16) {
+        if (data[i+3] > 128) pixels.push([data[i], data[i+1], data[i+2]]);
+      }
+      if (pixels.length < 2) return resolve(null);
+      // K-means simplifié k=2
+      let c1 = pixels[0], c2 = pixels[Math.floor(pixels.length/2)];
+      for (let iter = 0; iter < 8; iter++) {
+        const g1=[[],[],[]], g2=[[],[],[]];
+        pixels.forEach(p => {
+          const d1=(p[0]-c1[0])**2+(p[1]-c1[1])**2+(p[2]-c1[2])**2;
+          const d2=(p[0]-c2[0])**2+(p[1]-c2[1])**2+(p[2]-c2[2])**2;
+          const g = d1<=d2 ? g1 : g2;
+          g[0].push(p[0]); g[1].push(p[1]); g[2].push(p[2]);
+        });
+        const avg = g => g[0].length ? [
+          Math.round(g[0].reduce((a,b)=>a+b,0)/g[0].length),
+          Math.round(g[1].reduce((a,b)=>a+b,0)/g[1].length),
+          Math.round(g[2].reduce((a,b)=>a+b,0)/g[2].length)
+        ] : null;
+        c1 = avg(g1) || c1; c2 = avg(g2) || c2;
+      }
+      const toHex = ([r,g,b]) => '#'+[r,g,b].map(x=>x.toString(16).padStart(2,'0')).join('');
+      // c1 = plus foncée → primary, c2 = plus claire → secondary
+      const lum = ([r,g,b]) => 0.299*r+0.587*g+0.114*b;
+      resolve(lum(c1) <= lum(c2) ? [toHex(c1), toHex(c2)] : [toHex(c2), toHex(c1)]);
+    });
+  };
+
+  const handleLogoUpload = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    setExtracting(true);
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const dataUrl = ev.target.result;
+      const img = new Image();
+      img.onload = async () => {
+        const colors = await extractColors(img);
+        const updated = {
+          ...branding,
+          logo: dataUrl,
+          ...(colors ? { primary: colors[0], secondary: colors[1] } : {})
+        };
+        setBranding(updated);
+        setExtracting(false);
+      };
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const saveBranding = () => {
+    if (!tenant) return;
+    Storage.set(tenant.id, 'branding', branding);
+    applyBrandingToDOM(branding);
+    setSaved(true);
+    setTimeout(() => setSaved(false), 2000);
+  };
 
   const handleSave = () => {
     if (!tenant) return;
@@ -3687,21 +4382,113 @@ const SettingsPage = ({ user }) => {
           <h3 className="font-bold text-primary mb-3">Paramètres du tenant</h3>
           {saved && <Alert type="success" className="mb-3">✅ Enregistré !</Alert>}
           <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-3">
-              <Input label="Nom affiché" value={form.name} onChange={e => setForm(f => ({...f, name: e.target.value}))} />
-              <Input label="Logo (emoji)" value={form.logo} onChange={e => setForm(f => ({...f, logo: e.target.value}))} />
+            <Input label={gt('tenant_name2_label')} value={form.name} onChange={e => setForm(f => ({...f, name: e.target.value}))} />
+
+            {/* ── Section Branding ── */}
+            <div className="border border-gray-100 rounded-xl p-3 space-y-3 bg-gray-50">
+              <div className="font-semibold text-sm text-primary">🎨 Identité visuelle</div>
+
+              {/* Upload logo */}
+              <div>
+                <div className="text-xs text-gray-500 mb-2">Logo de l'enseigne</div>
+                <div className="flex items-center gap-3">
+                  <div className="w-14 h-14 rounded-xl border-2 border-dashed border-gray-200 flex items-center justify-center overflow-hidden bg-white flex-shrink-0">
+                    {branding.logo
+                      ? <img src={branding.logo} alt="logo" className="w-full h-full object-contain" />
+                      : <span className="text-2xl">{form.logo || '🎁'}</span>}
+                  </div>
+                  <div className="flex-1">
+                    <label className="block w-full cursor-pointer">
+                      <div className="text-xs text-center py-2 px-3 rounded-lg border border-secondary text-secondary hover:bg-blue-50 transition">
+                        {extracting ? '⏳ Extraction couleurs…' : '📁 Choisir un logo'}
+                      </div>
+                      <input type="file" accept="image/*" className="hidden" onChange={handleLogoUpload} disabled={extracting} />
+                    </label>
+                    <div className="text-xs text-gray-400 mt-1 text-center">PNG, JPG, SVG · couleurs extraites auto</div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Couleurs */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <div className="text-xs text-gray-500 mb-1">Couleur primaire</div>
+                  <div className="flex items-center gap-2">
+                    <input type="color" value={branding.primary}
+                      onChange={e => setBranding(b => ({...b, primary: e.target.value}))}
+                      className="w-10 h-10 rounded-lg border border-gray-200 cursor-pointer p-0.5 bg-white" />
+                    <div className="text-xs font-mono text-gray-600">{branding.primary}</div>
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-gray-500 mb-1">Couleur secondaire</div>
+                  <div className="flex items-center gap-2">
+                    <input type="color" value={branding.secondary}
+                      onChange={e => setBranding(b => ({...b, secondary: e.target.value}))}
+                      className="w-10 h-10 rounded-lg border border-gray-200 cursor-pointer p-0.5 bg-white" />
+                    <div className="text-xs font-mono text-gray-600">{branding.secondary}</div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Prévisualisation carte */}
+              <div>
+                <div className="text-xs text-gray-500 mb-2">Aperçu carte cadeau</div>
+                <div className="rounded-xl overflow-hidden shadow-sm"
+                  style={{background: `linear-gradient(135deg, ${branding.primary}, ${branding.secondary})`}}>
+                  <div className="p-3">
+                    <div className="flex items-center gap-2 mb-2">
+                      <div className="w-8 h-8 rounded-lg bg-white/20 flex items-center justify-center overflow-hidden">
+                        {branding.logo
+                          ? <img src={branding.logo} alt="" className="w-full h-full object-contain" />
+                          : <span className="text-sm">{form.logo || '🎁'}</span>}
+                      </div>
+                      <div className="text-white font-bold text-sm">{form.name || tenant?.name || 'Mon Enseigne'}</div>
+                    </div>
+                    <div className="text-white/90 text-xs mb-1">{form.productName || 'GIFT CARD'}</div>
+                    <div className="text-white font-black text-lg">{(form.cardAmounts||'20000').split(',')[0]} <span className="text-sm font-normal">{form.currency||'FCFA'}</span></div>
+                    <div className="mt-2 text-right">
+                      <div className="inline-block bg-white/20 rounded px-2 py-0.5 text-white text-xs font-mono">KADO-XXXX-XXXX</div>
+                    </div>
+                  </div>
+                  <div className="h-1" style={{background: '#F7D98D'}}></div>
+                </div>
+              </div>
+
+              {/* Palettes rapides */}
+              <div>
+                <div className="text-xs text-gray-500 mb-2">Palettes suggérées</div>
+                <div className="flex gap-2 flex-wrap">
+                  {[
+                    ['#21396D','#35A8E0','KadoLink'],
+                    ['#1a5276','#2ecc71','Émeraude'],
+                    ['#6c3483','#f39c12','Prestige'],
+                    ['#b03a2e','#f7dc6f','Passion'],
+                    ['#1b2631','#e74c3c','Élégance'],
+                    ['#154360','#48c9b0','Océan'],
+                  ].map(([p,s,name]) => (
+                    <button key={name} title={name}
+                      onClick={() => setBranding(b => ({...b, primary: p, secondary: s}))}
+                      className="flex gap-1 items-center rounded-lg px-2 py-1 border border-gray-200 hover:border-gray-400 bg-white text-xs">
+                      <span className="inline-block w-3 h-3 rounded-full" style={{background:p}}></span>
+                      <span className="inline-block w-3 h-3 rounded-full" style={{background:s}}></span>
+                      <span className="text-gray-500">{name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <Btn onClick={saveBranding} className="w-full">💾 Appliquer le branding</Btn>
             </div>
+
             <div className="grid grid-cols-2 gap-3">
               <Input label="Produit" value={form.productName} onChange={e => setForm(f => ({...f, productName: e.target.value}))} />
-              <Input label="Prix unitaire" type="number" value={form.productPrice} onChange={e => setForm(f => ({...f, productPrice: e.target.value}))} />
+              <Input label={gt('unit_price_label')} type="number" value={form.productPrice} onChange={e => setForm(f => ({...f, productPrice: e.target.value}))} />
             </div>
-            <Input label="Montants des cartes (virgule)" value={form.cardAmounts} onChange={e => setForm(f => ({...f, cardAmounts: e.target.value}))} />
-            <Input label="Seuil alerte stock" type="number" value={form.alertThreshold} onChange={e => setForm(f => ({...f, alertThreshold: e.target.value}))} />
+            <Input label={gt('card_amounts2_label')} value={form.cardAmounts} onChange={e => setForm(f => ({...f, cardAmounts: e.target.value}))} />
+            <Input label={gt('alert_threshold_label')} type="number" value={form.alertThreshold} onChange={e => setForm(f => ({...f, alertThreshold: e.target.value}))} />
             <Input label="Devise" value={form.currency} onChange={e => setForm(f => ({...f, currency: e.target.value}))} />
-            <div>
-              <div className="text-xs text-gray-400 mb-1">URL du tenant</div>
-              <div className="text-sm font-mono text-secondary bg-blue-50 px-3 py-2 rounded-xl">{tenant.url}</div>
-            </div>
+
             <Btn onClick={handleSave} className="w-full">Enregistrer les modifications</Btn>
           </div>
         </div>
@@ -3714,7 +4501,7 @@ const SettingsPage = ({ user }) => {
         <div className="space-y-3">
           <Input label="PIN / mot de passe actuel" type="password" value={pinForm.current}
             onChange={e => setPinForm(f => ({...f, current: e.target.value}))} />
-          <Input label="Nouveau PIN / mot de passe" type="password" value={pinForm.newPin}
+          <Input {...{label:gt('pin_new_pass2'), type:'password'}} value={pinForm.newPin}
             onChange={e => setPinForm(f => ({...f, newPin: e.target.value}))} />
           <Input label="Confirmer" type="password" value={pinForm.confirm}
             onChange={e => setPinForm(f => ({...f, confirm: e.target.value}))} />
@@ -3872,10 +4659,10 @@ const StatsPage = ({ user }) => {
           <div className="text-sm opacity-70 mt-1">{today()}</div>
         </div>
         <div className="grid grid-cols-2 gap-3">
-          <StatCard label="Tenants actifs" value={allTenants.filter(t => t.active !== false).length} icon="🏢" />
-          <StatCard label="Total cartes" value={totalCards} icon="🎁" color="secondary" />
-          <StatCard label="Encaissées" value={totalRedeemed} icon="✅" />
-          <StatCard label="Taux global" value={totalCards > 0 ? `${Math.round((totalRedeemed/totalCards)*100)}%` : '0%'} icon="📊" color="secondary" />
+          <StatCard label={gt('stat_tenants_active')} value={allTenants.filter(t => t.active !== false).length} icon="🏢" />
+          <StatCard label={gt('stat_total_cards')} value={totalCards} icon="🎁" color="secondary" />
+          <StatCard label={gt('stat_encaissees')} value={totalRedeemed} icon="✅" />
+          <StatCard label={gt('stat_taux_global')} value={totalCards > 0 ? `${Math.round((totalRedeemed/totalCards)*100)}%` : '0%'} icon="📊" color="secondary" />
         </div>
         <div className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100">
           <h3 className="font-bold text-primary mb-3">📥 Export facturation global</h3>
@@ -3938,10 +4725,10 @@ const StatsPage = ({ user }) => {
             <span>{active} actives restantes</span>
           </div>
         </div>
-        <StatCard label="Total cartes" value={total} icon="🎁" />
+        <StatCard label={gt('stat_total_cards')} value={total} icon="🎁" />
         <StatCard label="Encaissées" value={redeemed} icon="✅" color="secondary" />
-        <StatCard label="Valeur émise" value={fmtAmount(totalVal, currency)} icon="💰" />
-        <StatCard label="Valeur encaissée" value={fmtAmount(redVal, currency)} icon="💵" color="secondary" />
+        <StatCard label={gt('stat_valeur_emise')} value={fmtAmount(totalVal, currency)} icon="💰" />
+        <StatCard label={gt('stat_valeur_encaissee')} value={fmtAmount(redVal, currency)} icon="💵" color="secondary" />
       </div>
 
       {/* Exports CSV */}
@@ -3950,7 +4737,7 @@ const StatsPage = ({ user }) => {
         {!plan.csvExport ? (
           <div className="text-center py-4 space-y-2">
             <div className="text-3xl">🔒</div>
-            <div className="text-sm font-semibold text-gray-600">Export CSV non inclus dans le plan <strong>{plan.label}</strong></div>
+            <div className="text-sm font-semibold text-gray-600">{gt('export_locked_msg')} <strong>{plan.label}</strong></div>
             <div className="text-xs text-gray-400">Disponible à partir du plan Access</div>
             <div className="mt-2 inline-block bg-secondary text-white text-xs font-bold px-4 py-2 rounded-full">🔼 Mettre à niveau</div>
           </div>
@@ -3978,7 +4765,7 @@ const StatsPage = ({ user }) => {
               className="w-full text-left px-4 py-3 rounded-xl bg-amber-50 hover:bg-amber-100 transition text-sm flex items-center gap-3">
               <span className="text-xl">🗃️</span>
               <div>
-                <div className="font-semibold text-primary">Export complet des cartes</div>
+                <div className="font-semibold text-primary">{gt('export_full_label')}</div>
                 <div className="text-xs text-gray-500">Toutes les cartes avec statuts (audit)</div>
               </div>
               <span className="ml-auto text-amber-600 text-xs font-bold">↓ CSV</span>
@@ -4130,6 +4917,44 @@ const App = () => {
   const [verifyCard, setVerifyCard] = useState(null);
   const [appLoading, setAppLoading] = useState(true);
 
+  const [showSignup, setShowSignup] = React.useState(() => {
+    const p = new URLSearchParams(window.location.search);
+    return p.get('page') === 'signup' || p.get('signup') === '1';
+  });
+
+  const [showLanding, setShowLanding] = React.useState(() => {
+    const p = new URLSearchParams(window.location.search);
+    return p.get('page') === 'landing' || (!p.get('page') && !p.get('signup') && !p.get('verify') && !localStorage.getItem('kado_session'));
+  });
+
+  const [showCGU, setShowCGU] = React.useState(() => {
+    return new URLSearchParams(window.location.search).get('page') === 'cgu';
+  });
+
+  const [showPrivacy, setShowPrivacy] = React.useState(() => {
+    return new URLSearchParams(window.location.search).get('page') === 'privacy';
+  });
+
+  React.useEffect(() => {
+    const handlePopState = () => {
+      if (!localStorage.getItem('kado_session')) {
+        setShowSignup(false); setShowCGU(false); setShowPrivacy(false); setShowLanding(true);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const cleanUrl = (pushToHistory = false) => {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('page'); url.searchParams.delete('signup');
+    if (pushToHistory) {
+      window.history.pushState({ kadolink: true }, '', url.toString());
+    } else {
+      window.history.replaceState({}, '', url.toString());
+    }
+  };
+
   // Vérifier URL params pour vérification publique
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -4145,31 +4970,47 @@ const App = () => {
     init();
   }, []);
 
-  // Écouter les changements Firebase Auth
+  // Écouter les changements Firebase Auth — restauration de session au reload
   useEffect(() => {
     if (!FB_READY || !auth) return;
-    const unsub = auth.onAuthStateChanged((firebaseUser) => {
-      if (!firebaseUser && user) {
-        // Firebase a déconnecté l'utilisateur (token expiré)
-        // On ne force pas la déconnexion locale pour ne pas casser le mode offline
-        console.log('[KadoLink] Firebase auth state: signed out');
+    const unsub = auth.onAuthStateChanged(async (firebaseUser) => {
+      if (firebaseUser) {
+        // Session Firebase active : restaurer l'utilisateur local
+        const savedUser = Storage.gget('currentUser');
+        if (savedUser && !user) {
+          console.log('[KadoLink] Session restaurée:', savedUser.email);
+          await handleLogin(savedUser);
+        }
+        setAppLoading(false);
+      } else {
+        // Pas de session Firebase
+        setAppLoading(false);
+        if (user) {
+          console.log('[KadoLink] Firebase auth state: signed out');
+        }
       }
     });
     return unsub;
-  }, [user]);
+  }, []);
 
   const handleLogin = async (u) => {
     setUser(u);
+    // Persister la session pour le reload
+    Storage.gset('currentUser', u);
     if (u.tenantId !== 'global') {
       const tenants = Storage.gget('tenants') || [];
       const t = tenants.find(t => t.id === u.tenantId) || u.tenant;
       setTenant(t);
+      // Appliquer branding sauvegardé
+      const savedBranding = Storage.get(t.id, 'branding');
+      if (savedBranding) applyBrandingToDOM(savedBranding);
     }
     setPage('dashboard');
   };
 
   const handleLogout = async () => {
     if (FB_READY) await FirebaseAuth.signOut().catch(() => {});
+    Storage.gset('currentUser', null);
     setUser(null);
     setTenant(null);
     setPage('dashboard');
@@ -4193,7 +5034,28 @@ const App = () => {
     return <PublicVerifyPage cardId={verifyCard} onBack={() => setVerifyCard(null)} />;
   }
 
-  if (!user) return <LoginPage onLogin={handleLogin} />;
+  if (showCGU) return <CGUPage onBack={() => { setShowCGU(false); cleanUrl(); setShowLanding(true); }} />;
+
+  if (showPrivacy) return <PrivacyPage onBack={() => { setShowPrivacy(false); cleanUrl(); setShowLanding(true); }} />;
+
+  if (showSignup && !user) return (
+    <SignupPage onSignupDone={(u) => {
+      setShowSignup(false); cleanUrl(); handleLogin(u);
+    }} />
+  );
+
+  if (showLanding && !user) return (
+    <LandingPage
+      onLogin={() => { setShowLanding(false); cleanUrl(true); }}
+      onSignup={() => { setShowLanding(false); setShowSignup(true); cleanUrl(true); }}
+    />
+  );
+
+  if (!user) return (
+    <div className="relative">
+      <LoginPage onLogin={handleLogin} />
+    </div>
+  );
 
   if (user.mustChangePin) return <ChangePinPage user={user} onDone={(u) => { setUser(u); setPage('dashboard'); }} />;
 
@@ -4240,6 +5102,10 @@ const App = () => {
         <Sidebar user={user} page={page} setPage={setPage} collapsed={collapsed} setCollapsed={setCollapsed} />
 
         <div className={`flex-1 flex flex-col min-h-screen transition-all ${collapsed ? 'lg:ml-16' : 'ml-0'}`}>
+          {tenant && isPlanExpired(tenant) && <ExpirationBanner tenant={tenant} onRenew={() => setPage('upgrade')} />}
+          {tenant && !isPlanExpired(tenant) && daysUntilExpiry(tenant) !== null && daysUntilExpiry(tenant) <= 7 && (
+            <ExpirationBanner tenant={tenant} onRenew={() => setPage('upgrade')} />
+          )}
           <Topbar user={user} page={page} setCollapsed={setCollapsed} collapsed={collapsed} onLogout={handleLogout} />
           <main className="flex-1 overflow-y-auto pb-16" style={{ maxWidth: 768, margin: '0 auto', width: '100%' }}>
             {renderPage()}
