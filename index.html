@@ -317,7 +317,7 @@ const { useState, useEffect, useRef, useCallback, useMemo, createContext, useCon
 // CONSTANTES
 // ════════════════════════════════════════════════════════════════
 const BRAND = { primary: '#21396D', secondary: '#35A8E0', accent: '#F7D98D' };
-const APP_FOOTER = '© 2026 KadoLink v4.2.0 · Powered by Africa Smart Access (ASA)';
+const APP_FOOTER = '© 2026 KadoLink v4.3.0 · Powered by Africa Smart Access (ASA)';
 const APP_FOOTER_JSX = () => (
   <div className="text-center text-xs text-blue-200/50 space-y-1">
     <div>{APP_FOOTER}</div>
@@ -1013,7 +1013,7 @@ const GiftCardVisual = ({ card, tenant, size = 'normal' }) => {
   const statusColors = { ACTIVE: null, REDEEMED: 'opacity-60', EXPIRED: 'opacity-50', CANCELLED: 'opacity-40 grayscale' };
 
   return (
-    <div id={`card-${card?.id}`} className={`${w} ${statusColors[card?.status] || ''} rounded-2xl overflow-hidden shadow-lg`}
+    <div id={`card-${card?.id}`} className={`${w} ${statusColors[card?.status] || ''} rounded-2xl shadow-lg overflow-visible`}
       style={{ background: `linear-gradient(135deg, ${PRIMARY} 0%, ${SECONDARY} 100%)`, aspectRatio: '1.6/1', minHeight: size === 'small' ? '160px' : '200px' }}>
       <div className="card-shine w-full h-full flex flex-col justify-between relative" style={{ padding: size === 'small' ? '10px 12px' : '14px 16px' }}>
         {/* Header */}
@@ -1040,7 +1040,7 @@ const GiftCardVisual = ({ card, tenant, size = 'normal' }) => {
 
         {/* Footer — code complet, jamais tronqué */}
         <div className="mt-1">
-          <div className="text-white/70 font-mono font-semibold tracking-wider break-all leading-tight"
+          <div className="text-white/70 font-mono font-semibold tracking-wider break-all leading-tight pb-2"
             style={{ fontSize: size === 'small' ? '0.6rem' : '0.7rem' }}>
             {card?.id}
           </div>
@@ -1443,7 +1443,7 @@ const LandingPage = ({ onLogin, onSignup }) => {
             </div>
           </div>
           <div className="border-t border-gray-800 pt-6 flex flex-col md:flex-row items-center justify-between gap-3 text-xs">
-            <span>© 2026 KadoLink v4.2.0 · Powered by Africa Smart Access (ASA)</span>
+            <span>© 2026 KadoLink v4.3.0 · Powered by Africa Smart Access (ASA)</span>
             <div className="flex gap-4">
               <a href="?page=cgu" className="hover:text-white transition">CGU</a>
               <a href="?page=privacy" className="hover:text-white transition">Confidentialité</a>
@@ -1516,6 +1516,25 @@ const LoginPage = ({ onLogin }) => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [showPin, setShowPin] = useState(false);
+  const [resetEmail, setResetEmail] = React.useState('');
+  const [resetSent, setResetSent] = React.useState(false);
+  const [showReset, setShowReset] = React.useState(false);
+  const [resetLoading, setResetLoading] = React.useState(false);
+  const [resetError, setResetError] = React.useState('');
+
+  const handlePasswordReset = async () => {
+    if (!resetEmail.trim()) { setResetError("Veuillez saisir votre adresse email."); return; }
+    setResetLoading(true); setResetError('');
+    try {
+      const { sendPasswordResetEmail } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js');
+      await sendPasswordResetEmail(auth, resetEmail.trim());
+      setResetSent(true);
+    } catch(e) {
+      if (e.code === 'auth/user-not-found') setResetError("Aucun compte trouvé pour cet email.");
+      else if (e.code === 'auth/invalid-email') setResetError("Adresse email invalide.");
+      else setResetError("Erreur lors de l'envoi. Réessayez.");
+    } finally { setResetLoading(false); }
+  };
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -1604,7 +1623,7 @@ const LoginPage = ({ onLogin }) => {
         {error && <div className="mb-4"><Alert type="error">{error}</Alert></div>}
 
         <form onSubmit={handleLogin} className="space-y-4">
-          <Input label="Matricule" placeholder="SA-0001 / PE-0001" value={form.matricule}
+          <Input label="Matricule" placeholder="Votre matricule" value={form.matricule}
             onChange={e => setForm(f => ({...f, matricule: e.target.value}))} required />
           <div className="relative">
             <Input label="PIN / Mot de passe" type={showPin ? 'text' : 'password'} placeholder="••••••"
@@ -1615,10 +1634,39 @@ const LoginPage = ({ onLogin }) => {
           <Btn type="submit" size="lg" className="w-full" loading={loading}>
             {loading ? '' : '🚀 Se connecter'}
           </Btn>
+          <button
+            onClick={() => { setShowReset(true); setResetSent(false); setResetError(''); setResetEmail(''); }}
+            className="w-full mt-2 text-sm text-secondary hover:text-primary transition text-center py-1"
+            type="button"
+          >
+            Mot de passe oublié ?
+          </button>
+          {showReset && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={(e) => { if(e.target===e.currentTarget) setShowReset(false); }}>
+              <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6">
+                <h3 className="text-lg font-bold text-gray-800 mb-1">Réinitialiser le mot de passe</h3>
+                {!resetSent ? (
+                  <>
+                    <p className="text-sm text-gray-500 mb-4">Saisissez l'adresse email associée à votre compte. Vous recevrez un lien de réinitialisation.</p>
+                    <Input label="Adresse email" type="email" placeholder="votre@email.com" value={resetEmail} onChange={e => setResetEmail(e.target.value)} />
+                    {resetError && <p className="text-red-500 text-xs mt-1">{resetError}</p>}
+                    <div className="flex gap-3 mt-4">
+                      <button onClick={() => setShowReset(false)} className="flex-1 py-2.5 rounded-xl border border-gray-200 text-sm text-gray-600 hover:bg-gray-50 transition">Annuler</button>
+                      <Btn onClick={handlePasswordReset} loading={resetLoading} size="md" className="flex-1">Envoyer le lien</Btn>
+                    </div>
+                  </>
+                ) : (
+                  <div className="text-center py-4">
+                    <div className="text-4xl mb-3">📧</div>
+                    <p className="text-sm text-gray-700 font-medium mb-1">Email envoyé !</p>
+                    <p className="text-xs text-gray-500 mb-4">Vérifiez votre boîte mail et cliquez sur le lien pour réinitialiser votre mot de passe.</p>
+                    <button onClick={() => setShowReset(false)} className="w-full py-2.5 rounded-xl bg-primary text-white text-sm font-semibold hover:bg-primary/90 transition">Fermer</button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </form>
-
-        <div className="mt-5 p-3 bg-gray-50 rounded-xl text-xs text-gray-500">
-          <div className="font-semibold mb-1 text-gray-600">Accès démo :</div>
           <div>👑 SA-0001 / 123456 (Super Admin)</div>
           <div>🛡️ PE-0001 / admin123 (Admin)</div>
           <div>🤝 PE-0042 / 1234 (Agent)</div>
