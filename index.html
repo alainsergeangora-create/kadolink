@@ -1014,7 +1014,7 @@ const GiftCardVisual = ({ card, tenant, size = 'normal' }) => {
     if (qrInstance.current) {
       try { qrInstance.current.clear(); qrInstance.current.makeCode(qrData); } catch {}
     } else {
-      qrInstance.current = new QRCode(qrRef.current, { text: qrData, width: size === 'small' ? 70 : 100, height: size === 'small' ? 70 : 100, colorDark: '#21396D', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M });
+      qrInstance.current = new QRCode(qrRef.current, { text: qrData, width: size === 'small' ? 64 : 90, height: size === 'small' ? 64 : 90, colorDark: '#21396D', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M });
     }
   }, [card?.id, size]);
 
@@ -1023,7 +1023,7 @@ const GiftCardVisual = ({ card, tenant, size = 'normal' }) => {
 
   return (
     <div id={`card-${card?.id}`} className={`${w} ${statusColors[card?.status] || ''} rounded-2xl shadow-lg overflow-visible`}
-      style={{ background: `linear-gradient(135deg, ${PRIMARY} 0%, ${SECONDARY} 100%)`, aspectRatio: '1.6/1', minHeight: size === 'small' ? '160px' : '200px' }}>
+      style={{ background: `linear-gradient(135deg, ${PRIMARY} 0%, ${SECONDARY} 100%)`, minHeight: size === 'small' ? '180px' : '220px' }}>
       <div className="card-shine w-full h-full flex flex-col justify-between relative" style={{ padding: size === 'small' ? '10px 12px' : '14px 16px' }}>
         {/* Header */}
         <div className="flex items-start justify-between">
@@ -1044,7 +1044,7 @@ const GiftCardVisual = ({ card, tenant, size = 'normal' }) => {
             {card?.expiresAt && <div className="text-white/60 text-xs mt-0.5">Exp: {fmtDate(card?.expiresAt)}</div>}
             {card?.redeemedAt && <div className="text-white/60 text-xs mt-0.5">✅ {fmtDate(card?.redeemedAt)}</div>}
           </div>
-          <div className="bg-white/10 rounded-xl p-1 flex-shrink-0" ref={qrRef} style={{ minWidth: size === 'small' ? 72 : 104 }} />
+          <div className="bg-white/10 rounded-xl p-1 flex-shrink-0" ref={qrRef} style={{ minWidth: size === 'small' ? 66 : 94 }} />
         </div>
 
         {/* Footer — code complet, jamais tronqué */}
