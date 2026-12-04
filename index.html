@@ -661,7 +661,7 @@ const initSeedData = async () => {
         plan: 'Enterprise', mustChangePin: false, active: true,
       });
     } else if (_sa.plan !== 'Enterprise') {
-      Storage.gset('superadmin', { ..._sa, plan: 'Enterprise' });
+      Storage.gset('superadmin', Object.assign({}, _sa, { plan: 'Enterprise' }));
     }
   });
   }
