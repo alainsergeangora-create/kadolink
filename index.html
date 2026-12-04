@@ -322,7 +322,7 @@ const { useState, useEffect, useRef, useCallback, useMemo, createContext, useCon
 // CONSTANTES
 // ════════════════════════════════════════════════════════════════
 const BRAND = { primary: '#21396D', secondary: '#35A8E0', accent: '#F7D98D' };
-const APP_FOOTER = '© 2026 KadoLink v4.4.3 · Powered by Africa Smart Access (ASA)';
+const APP_FOOTER = '© 2026 KadoLink v4.4.4 · Powered by Africa Smart Access (ASA)';
 const APP_FOOTER_JSX = () => (
   <div className="text-center text-xs text-blue-200/50 space-y-1">
     <div>{APP_FOOTER}</div>
@@ -1457,7 +1457,7 @@ const LandingPage = ({ onLogin, onSignup }) => {
             </div>
           </div>
           <div className="border-t border-gray-800 pt-6 flex flex-col md:flex-row items-center justify-between gap-3 text-xs">
-            <span>© 2026 KadoLink v4.4.3 · Powered by Africa Smart Access (ASA)</span>
+            <span>© 2026 KadoLink v4.4.4 · Powered by Africa Smart Access (ASA)</span>
             <div className="flex gap-4">
               <a href="?page=cgu" className="hover:text-white transition">CGU</a>
               <a href="?page=privacy" className="hover:text-white transition">Confidentialité</a>
@@ -1550,7 +1550,14 @@ const LoginPage = ({ onLogin }) => {
     } finally { setResetLoading(false); }
   };
 
-  const handleLogin = async (e) => {
+  const restoreSession = async (userData) => {
+      if (!userData || !userData.id) return;
+      console.log('[KadoLink] Session restaurée:', userData.email || userData.matricule);
+      if (FB_READY) { await Storage.loadGlobalFromFirestore().catch(() => {}); }
+      onLogin(userData);
+    };
+
+    const handleLogin = async (e) => {
     e.preventDefault();
     setError('');
     setLoading(true);
@@ -5082,7 +5089,7 @@ const App = () => {
         const savedUser = Storage.gget('currentUser');
         if (savedUser && savedUser.id && !user) {
           console.log('[KadoLink] Session restaurée:', savedUser.email);
-          await handleLogin(savedUser);
+          await restoreSession(savedUser);
         }
         setAppLoading(false);
       } else {
