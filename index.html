@@ -317,7 +317,7 @@ const { useState, useEffect, useRef, useCallback, useMemo, createContext, useCon
 // CONSTANTES
 // ════════════════════════════════════════════════════════════════
 const BRAND = { primary: '#21396D', secondary: '#35A8E0', accent: '#F7D98D' };
-const APP_FOOTER = '© 2026 KadoLink v4.3.0 · Powered by Africa Smart Access (ASA)';
+const APP_FOOTER = '© 2026 KadoLink v4.3.1 · Powered by Africa Smart Access (ASA)';
 const APP_FOOTER_JSX = () => (
   <div className="text-center text-xs text-blue-200/50 space-y-1">
     <div>{APP_FOOTER}</div>
@@ -1443,7 +1443,7 @@ const LandingPage = ({ onLogin, onSignup }) => {
             </div>
           </div>
           <div className="border-t border-gray-800 pt-6 flex flex-col md:flex-row items-center justify-between gap-3 text-xs">
-            <span>© 2026 KadoLink v4.3.0 · Powered by Africa Smart Access (ASA)</span>
+            <span>© 2026 KadoLink v4.3.1 · Powered by Africa Smart Access (ASA)</span>
             <div className="flex gap-4">
               <a href="?page=cgu" className="hover:text-white transition">CGU</a>
               <a href="?page=privacy" className="hover:text-white transition">Confidentialité</a>
@@ -1667,11 +1667,6 @@ const LoginPage = ({ onLogin }) => {
             </div>
           )}
         </form>
-          <div>👑 SA-0001 / 123456 (Super Admin)</div>
-          <div>🛡️ PE-0001 / admin123 (Admin)</div>
-          <div>🤝 PE-0042 / 1234 (Agent)</div>
-          <div>🏪 PE-0100 / 5678 (Partenaire)</div>
-        </div>
       </div>
 
       <APP_FOOTER_JSX />
