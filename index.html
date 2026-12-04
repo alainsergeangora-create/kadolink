@@ -58,6 +58,16 @@
     ::-webkit-scrollbar-thumb { background: #ccc; border-radius: 2px; }
     .card-shine { background: linear-gradient(135deg, rgba(255,255,255,0.15) 0%, transparent 50%, rgba(255,255,255,0.08) 100%); }
   </style>
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js')
+          .then(r => console.log('[KadoLink] SW enregistré', r.scope))
+          .catch(e => console.warn('[KadoLink] SW erreur', e));
+      });
+    }
+  </script>
 </head>
 <body class="bg-gray-50">
 <div id="root"></div>
@@ -307,7 +317,7 @@ const { useState, useEffect, useRef, useCallback, useMemo, createContext, useCon
 // CONSTANTES
 // ════════════════════════════════════════════════════════════════
 const BRAND = { primary: '#21396D', secondary: '#35A8E0', accent: '#F7D98D' };
-const APP_FOOTER = '© 2026 KadoLink v4.0 · Powered by Africa Smart Access (ASA)';
+const APP_FOOTER = '© 2026 KadoLink v4.2.0 · Powered by Africa Smart Access (ASA)';
 const APP_FOOTER_JSX = () => (
   <div className="text-center text-xs text-blue-200/50 space-y-1">
     <div>{APP_FOOTER}</div>
@@ -1237,35 +1247,58 @@ const LandingPage = ({ onLogin, onSignup }) => {
 
   return (
     <div className="min-h-screen bg-white">
-      <nav className="fixed top-0 left-0 right-0 z-50 bg-white/95 backdrop-blur-sm border-b border-gray-100 shadow-sm">
-        <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="text-2xl">🎁</span>
-            <span className="font-black text-xl" style={{color:'#21396D'}}>Kado<span style={{color:'#35A8E0'}}>Link</span></span>
-          </div>
-          <div className="hidden md:flex items-center gap-6 text-sm font-medium text-gray-600">
-            <a href="#features" className="hover:text-blue-600 transition">Fonctionnalités</a>
-            <a href="#plans" className="hover:text-blue-600 transition">Tarifs</a>
-            <a href="#faq" className="hover:text-blue-600 transition">FAQ</a>
-            <a href="#contact" className="hover:text-blue-600 transition">Contact</a>
-          </div>
-          <div className="flex items-center gap-2">
-            <button onClick={onLogin} className="text-sm font-semibold text-gray-700 px-3 py-1.5 rounded-lg hover:bg-gray-100 transition">Se connecter</button>
-            <button onClick={onSignup} className="text-sm font-bold text-white px-4 py-1.5 rounded-lg shadow transition hover:opacity-90" style={{background:'linear-gradient(135deg,#21396D,#35A8E0)'}}>Essai gratuit →</button>
-          </div>
-        </div>
-      </nav>
+      {/* Navbar responsive v4.2 */}
+      {(() => {
+        const [mobileOpen, setMobileOpen] = React.useState(false);
+        return (
+          <nav className="fixed top-0 left-0 right-0 z-50 bg-white/95 backdrop-blur-sm border-b border-gray-100 shadow-sm">
+            <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="text-2xl">🎁</span>
+                <span className="font-black text-xl" style={{color:'#21396D'}}>Kado<span style={{color:'#35A8E0'}}>Link</span></span>
+              </div>
+              <div className="hidden md:flex items-center gap-6 text-sm font-medium text-gray-600">
+                <a href="#features" className="hover:text-blue-600 transition">Fonctionnalités</a>
+                <a href="#plans" className="hover:text-blue-600 transition">Tarifs</a>
+                <a href="#faq" className="hover:text-blue-600 transition">FAQ</a>
+                <a href="#contact" className="hover:text-blue-600 transition">Contact</a>
+              </div>
+              <div className="flex items-center gap-2">
+                <button onClick={onLogin} className="hidden sm:block text-sm font-semibold text-gray-700 px-3 py-1.5 rounded-lg hover:bg-gray-100 transition">Se connecter</button>
+                <button onClick={onSignup} className="hidden sm:block text-sm font-bold text-white px-4 py-1.5 rounded-lg shadow transition hover:opacity-90" style={{background:'linear-gradient(135deg,#21396D,#35A8E0)'}}>Essai gratuit →</button>
+                <button onClick={() => setMobileOpen(o => !o)} className="md:hidden w-9 h-9 flex flex-col items-center justify-center gap-1.5 rounded-lg hover:bg-gray-100 transition">
+                  <span className={`block w-5 h-0.5 bg-gray-700 transition-transform ${mobileOpen ? 'rotate-45 translate-y-2' : ''}`}/>
+                  <span className={`block w-5 h-0.5 bg-gray-700 transition-opacity ${mobileOpen ? 'opacity-0' : ''}`}/>
+                  <span className={`block w-5 h-0.5 bg-gray-700 transition-transform ${mobileOpen ? '-rotate-45 -translate-y-2' : ''}`}/>
+                </button>
+              </div>
+            </div>
+            {mobileOpen && (
+              <div className="md:hidden bg-white border-t border-gray-100 px-4 py-4 flex flex-col gap-3 shadow-lg">
+                <a href="#features" onClick={() => setMobileOpen(false)} className="text-sm font-medium text-gray-700 py-2 hover:text-blue-600 transition">Fonctionnalités</a>
+                <a href="#plans" onClick={() => setMobileOpen(false)} className="text-sm font-medium text-gray-700 py-2 hover:text-blue-600 transition">Tarifs</a>
+                <a href="#faq" onClick={() => setMobileOpen(false)} className="text-sm font-medium text-gray-700 py-2 hover:text-blue-600 transition">FAQ</a>
+                <a href="#contact" onClick={() => setMobileOpen(false)} className="text-sm font-medium text-gray-700 py-2 hover:text-blue-600 transition">Contact</a>
+                <div className="flex gap-2 pt-2 border-t border-gray-100">
+                  <button onClick={() => { setMobileOpen(false); onLogin(); }} className="flex-1 text-sm font-semibold text-gray-700 px-3 py-2.5 rounded-lg border border-gray-200 hover:bg-gray-50 transition">Se connecter</button>
+                  <button onClick={() => { setMobileOpen(false); onSignup(); }} className="flex-1 text-sm font-bold text-white px-3 py-2.5 rounded-lg transition hover:opacity-90" style={{background:'linear-gradient(135deg,#21396D,#35A8E0)'}}>Essai gratuit →</button>
+                </div>
+              </div>
+            )}
+          </nav>
+        );
+      })()}
 
-      <section className="pt-24 pb-20 px-4 text-center" style={{background:'linear-gradient(160deg,#21396D 0%,#35A8E0 55%,#4FC3F7 100%)'}}>
+      <section className="pt-20 sm:pt-24 pb-16 sm:pb-20 px-4 text-center" style={{background:'linear-gradient(160deg,#21396D 0%,#35A8E0 55%,#4FC3F7 100%)'}}>
         <div className="max-w-4xl mx-auto">
-          <div className="inline-flex items-center gap-2 bg-white/15 text-white text-xs font-semibold px-4 py-2 rounded-full mb-6 backdrop-blur-sm">🚀 Plateforme SaaS · Prêt en 60 secondes</div>
-          <h1 className="text-4xl md:text-6xl font-black text-white leading-tight mb-6">Gérez vos cartes cadeaux<br/><span style={{color:'#F7D98D'}}>comme un pro</span></h1>
-          <p className="text-blue-100 text-lg md:text-xl max-w-2xl mx-auto mb-8 leading-relaxed">Créez, émettez et validez des cartes cadeaux sécurisées par QR code. Solution multi-boutiques, zéro installation, 100 % en ligne.</p>
-          <div className="flex flex-col sm:flex-row gap-3 justify-center">
-            <button onClick={onSignup} className="inline-flex items-center justify-center gap-2 bg-white font-black text-lg px-8 py-4 rounded-2xl shadow-xl hover:shadow-2xl transition transform hover:-translate-y-0.5" style={{color:'#21396D'}}>✨ Créer ma boutique gratuitement</button>
-            <button onClick={onLogin} className="inline-flex items-center justify-center gap-2 bg-white/15 hover:bg-white/25 text-white font-semibold text-lg px-8 py-4 rounded-2xl backdrop-blur-sm transition">🚀 Se connecter</button>
+          <div className="inline-flex items-center gap-2 bg-white/15 text-white text-xs font-semibold px-3 sm:px-4 py-2 rounded-full mb-5 sm:mb-6 backdrop-blur-sm">🚀 Plateforme SaaS · Prêt en 60 secondes</div>
+          <h1 className="text-3xl sm:text-4xl md:text-6xl font-black text-white leading-tight mb-4 sm:mb-6">Gérez vos cartes cadeaux<br/><span style={{color:'#F7D98D'}}>comme un pro</span></h1>
+          <p className="text-blue-100 text-base sm:text-lg md:text-xl max-w-2xl mx-auto mb-7 sm:mb-8 leading-relaxed">Créez, émettez et validez des cartes cadeaux sécurisées par QR code. Solution multi-boutiques, zéro installation, 100 % en ligne.</p>
+          <div className="flex flex-col sm:flex-row gap-3 justify-center px-2 sm:px-0">
+            <button onClick={onSignup} className="inline-flex items-center justify-center gap-2 bg-white font-black text-base sm:text-lg px-6 sm:px-8 py-3.5 sm:py-4 rounded-2xl shadow-xl hover:shadow-2xl transition transform hover:-translate-y-0.5 active:scale-95" style={{color:'#21396D'}}>✨ Créer ma boutique gratuitement</button>
+            <button onClick={onLogin} className="inline-flex items-center justify-center gap-2 bg-white/15 hover:bg-white/25 text-white font-semibold text-base sm:text-lg px-6 sm:px-8 py-3.5 sm:py-4 rounded-2xl backdrop-blur-sm transition active:scale-95">🚀 Se connecter</button>
           </div>
-          <p className="text-blue-200/70 text-sm mt-4">Aucune carte bancaire requise · Plan gratuit disponible</p>
+          <p className="text-blue-200/70 text-xs sm:text-sm mt-4">Aucune carte bancaire requise · Plan gratuit disponible</p>
         </div>
       </section>
 
@@ -1283,7 +1316,7 @@ const LandingPage = ({ onLogin, onSignup }) => {
             <h2 className="text-3xl md:text-4xl font-black text-gray-900 mb-4">Tout ce dont vous avez besoin</h2>
             <p className="text-gray-500 text-lg max-w-xl mx-auto">Une plateforme complète pour émettre, suivre et valider vos cartes cadeaux en toute sécurité.</p>
           </div>
-          <div className="grid md:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 sm:gap-6">
             {[
               {emoji:"🎁",title:"Génération de lots",desc:"Créez des lots numérotés de cartes cadeaux en quelques clics. Export PDF/PNG/JPEG instantané pour impression."},
               {emoji:"📱",title:"Scan QR hors-ligne",desc:"Vos agents valident les cartes même sans connexion. Synchronisation automatique dès que le réseau revient."},
@@ -1311,11 +1344,11 @@ const LandingPage = ({ onLogin, onSignup }) => {
             <h2 className="text-3xl md:text-4xl font-black text-gray-900 mb-4">Des offres pour chaque besoin</h2>
             <p className="text-gray-500 text-lg">Commencez gratuitement, évoluez sans contrainte.</p>
           </div>
-          <div className="grid md:grid-cols-4 gap-4">
+          <div className="flex overflow-x-auto gap-4 pb-2 md:grid md:grid-cols-4 md:overflow-visible snap-x snap-mandatory">
             {plans.map(([key, p]) => {
               const isPro = key === 'Pro';
               return (
-                <div key={key} className={'rounded-2xl p-5 border-2 flex flex-col ' + (isPro ? 'border-blue-500 shadow-xl relative' : 'border-gray-200')}>
+                <div key={key} className={'rounded-2xl p-5 border-2 flex flex-col flex-shrink-0 w-64 md:w-auto snap-start ' + (isPro ? 'border-blue-500 shadow-xl relative' : 'border-gray-200')}>
                   {isPro && <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-blue-500 text-white text-xs font-bold px-3 py-1 rounded-full whitespace-nowrap">⭐ Populaire</div>}
                   <div className="text-3xl mb-2">{p.emoji}</div>
                   <div className="font-black text-lg text-gray-900">{p.label}</div>
@@ -1360,7 +1393,7 @@ const LandingPage = ({ onLogin, onSignup }) => {
         <div className="max-w-4xl mx-auto text-center">
           <h2 className="text-3xl md:text-4xl font-black text-white mb-4">Parlons de votre projet</h2>
           <p className="text-blue-200 text-lg mb-10 max-w-xl mx-auto">Notre équipe est disponible pour vous accompagner dans la mise en place de votre solution cartes cadeaux.</p>
-          <div className="grid md:grid-cols-3 gap-4 mb-10">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-10">
             {[
               {emoji:"📞",label:"Téléphone",val:"+225 07 20 76 63 78",href:"tel:+2250720766378"},
               {emoji:"📧",label:"Commercial",val:"infos@kadolink.shop",href:"mailto:infos@kadolink.shop"},
@@ -1379,7 +1412,7 @@ const LandingPage = ({ onLogin, onSignup }) => {
 
       <footer className="bg-gray-900 text-gray-400 py-10 px-4">
         <div className="max-w-6xl mx-auto">
-          <div className="grid md:grid-cols-4 gap-8 mb-8">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-6 md:gap-8 mb-8">
             <div>
               <div className="flex items-center gap-2 mb-3"><span className="text-xl">🎁</span><span className="font-black text-white text-lg">Kado<span style={{color:'#35A8E0'}}>Link</span></span></div>
               <p className="text-xs leading-relaxed">Plateforme SaaS de gestion de cartes cadeaux sécurisées. Propulsé par Africa Smart Access (ASA).</p>
@@ -1410,7 +1443,7 @@ const LandingPage = ({ onLogin, onSignup }) => {
             </div>
           </div>
           <div className="border-t border-gray-800 pt-6 flex flex-col md:flex-row items-center justify-between gap-3 text-xs">
-            <span>© 2026 KadoLink v4.0 · Powered by Africa Smart Access (ASA)</span>
+            <span>© 2026 KadoLink v4.2.0 · Powered by Africa Smart Access (ASA)</span>
             <div className="flex gap-4">
               <a href="?page=cgu" className="hover:text-white transition">CGU</a>
               <a href="?page=privacy" className="hover:text-white transition">Confidentialité</a>
