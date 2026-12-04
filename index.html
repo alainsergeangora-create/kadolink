@@ -127,7 +127,13 @@ const Storage = {
     try { localStorage.setItem(Storage._lsKey(tenantId, path), JSON.stringify(val)); } catch {}
   },
   _lsGGet: (path, def = null) => {
-    try { const v = localStorage.getItem(`kl:global:${path}`); return v ? JSON.parse(v) : def; } catch { return def; }
+    try {
+      const v = localStorage.getItem(`kl:global:${path}`);
+      if (!v) return def;
+      let parsed = JSON.parse(v);
+      if (typeof parsed === 'string') { try { parsed = JSON.parse(parsed); } catch {} }
+      return parsed;
+    } catch { return def; }
   },
   _lsGSet: (path, val) => {
     try { localStorage.setItem(`kl:global:${path}`, JSON.stringify(val)); } catch {}
@@ -322,7 +328,7 @@ const { useState, useEffect, useRef, useCallback, useMemo, createContext, useCon
 // CONSTANTES
 // ════════════════════════════════════════════════════════════════
 const BRAND = { primary: '#21396D', secondary: '#35A8E0', accent: '#F7D98D' };
-const APP_FOOTER = '© 2026 KadoLink v4.4.4 · Powered by Africa Smart Access (ASA)';
+const APP_FOOTER = '© 2026 KadoLink v4.4.5 · Powered by Africa Smart Access (ASA)';
 const APP_FOOTER_JSX = () => (
   <div className="text-center text-xs text-blue-200/50 space-y-1">
     <div>{APP_FOOTER}</div>
@@ -1457,7 +1463,7 @@ const LandingPage = ({ onLogin, onSignup }) => {
             </div>
           </div>
           <div className="border-t border-gray-800 pt-6 flex flex-col md:flex-row items-center justify-between gap-3 text-xs">
-            <span>© 2026 KadoLink v4.4.4 · Powered by Africa Smart Access (ASA)</span>
+            <span>© 2026 KadoLink v4.4.5 · Powered by Africa Smart Access (ASA)</span>
             <div className="flex gap-4">
               <a href="?page=cgu" className="hover:text-white transition">CGU</a>
               <a href="?page=privacy" className="hover:text-white transition">Confidentialité</a>
