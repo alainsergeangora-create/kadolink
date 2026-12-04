@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#21396D" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>KadoLink v3.9.1 — Plateforme de Cartes Cadeaux</title>
+  <title>KadoLink v4.3.2 — Plateforme de Cartes Cadeaux</title>
   <link rel="manifest" href="/manifest.json" />
 
   <!-- React 18 -->
@@ -317,7 +317,7 @@ const { useState, useEffect, useRef, useCallback, useMemo, createContext, useCon
 // CONSTANTES
 // ════════════════════════════════════════════════════════════════
 const BRAND = { primary: '#21396D', secondary: '#35A8E0', accent: '#F7D98D' };
-const APP_FOOTER = '© 2026 KadoLink v4.3.1 · Powered by Africa Smart Access (ASA)';
+const APP_FOOTER = '© 2026 KadoLink v4.3.2 · Powered by Africa Smart Access (ASA)';
 const APP_FOOTER_JSX = () => (
   <div className="text-center text-xs text-blue-200/50 space-y-1">
     <div>{APP_FOOTER}</div>
@@ -341,11 +341,13 @@ const PAYMENT_CONFIG = {
 };
 
 const PLANS = {
-  Free:       { label: 'Free',       emoji: '🆓', price: 0,      maxCards: 50,    maxLots: 2,   maxUsers: 1,  maxProducts: 1 },
-  Access:     { label: 'Access',     emoji: '🔵', price: 9900,   maxCards: 500,   maxLots: 10,  maxUsers: 3,  maxProducts: 1 },
-  Regular:    { label: 'Regular',    emoji: '⭐', price: 24900,  maxCards: 2000,  maxLots: 30,  maxUsers: 10 , stats: true, maxProducts: 5 },
-  Pro:        { label: 'Pro',        emoji: '🚀', price: 49900,  maxCards: 10000, maxLots: 100, maxUsers: 25 , stats: true, maxProducts: 20 },
-  Enterprise: { label: 'Enterprise', emoji: '🏆', price: null,   maxCards: null,  maxLots: null, maxUsers: null , stats: true, maxProducts: null },
+  Free:       { label: 'Free',       emoji: '🆓', price: 0,      maxCards: 50,    maxLots: 2,   maxUsers: 1,  maxProducts: 1, csvExport: false },
+
+  Access:     { label: 'Access',     emoji: '🔵', price: 9900,   maxCards: 500,   maxLots: 10,  maxUsers: 3,  maxProducts: 1, csvExport: true },
+
+  Regular:    { label: 'Regular',    emoji: '⭐', price: 24900,  maxCards: 2000,  maxLots: 30,  maxUsers: 10 , stats: true, maxProducts: 5,  csvExport: true },
+  Pro:        { label: 'Pro',        emoji: '🚀', price: 49900,  maxCards: 10000, maxLots: 100, maxUsers: 25 , stats: true, maxProducts: 20, csvExport: true },
+  Enterprise: { label: 'Enterprise', emoji: '🏆', price: null,   maxCards: null,  maxLots: null, maxUsers: null , stats: true, maxProducts: null, csvExport: true },
 };
 const getPlan = t => PLANS[t?.plan] || PLANS.Free;
 
@@ -653,7 +655,7 @@ const initSeedData = async () => {
   if (!Storage.gget('superadmin')) {
     Storage.gset('superadmin', {
       id: 'sa-001', matricule: 'SA-0001', pin: '123456',
-      name: 'Super Admin KadoLink', role: 'superadmin',
+      name: 'Super Admin KadoLink', role: 'superadmin', plan: 'Enterprise',
       mustChangePin: false, active: true,
     });
   }
@@ -1443,7 +1445,7 @@ const LandingPage = ({ onLogin, onSignup }) => {
             </div>
           </div>
           <div className="border-t border-gray-800 pt-6 flex flex-col md:flex-row items-center justify-between gap-3 text-xs">
-            <span>© 2026 KadoLink v4.3.1 · Powered by Africa Smart Access (ASA)</span>
+            <span>© 2026 KadoLink v4.3.2 · Powered by Africa Smart Access (ASA)</span>
             <div className="flex gap-4">
               <a href="?page=cgu" className="hover:text-white transition">CGU</a>
               <a href="?page=privacy" className="hover:text-white transition">Confidentialité</a>
