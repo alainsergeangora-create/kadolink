@@ -163,12 +163,14 @@ const Storage = {
     if (!db) return;
     // path peut être: 'users', 'cards', 'lots', 'scans-{userId}'
     const docRef = db.collection('tenants').doc(tenantId).collection('_data').doc(path);
-    await docRef.set({ value: val, updatedAt: firebase.firestore.FieldValue.serverTimestamp() });
+    var serialized = (typeof val === 'string') ? val : JSON.stringify(val);
+    await docRef.set({ value: serialized, updatedAt: firebase.firestore.FieldValue.serverTimestamp() });
   },
   _syncGlobalToFirestore: async (path, val) => {
     if (!db) return;
     const docRef = db.collection('_global').doc(path);
-    await docRef.set({ value: val, updatedAt: firebase.firestore.FieldValue.serverTimestamp() });
+    var serialized = (typeof val === 'string') ? val : JSON.stringify(val);
+    await docRef.set({ value: serialized, updatedAt: firebase.firestore.FieldValue.serverTimestamp() });
   },
 
   // ── Chargement depuis Firestore (au login) ──
