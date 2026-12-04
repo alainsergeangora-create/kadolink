@@ -5060,7 +5060,8 @@ const App = () => {
     if (!FB_READY || !auth) return;
     const unsub = auth.onAuthStateChanged(async (firebaseUser) => {
       if (firebaseUser) {
-        // Session Firebase active : restaurer l'utilisateur local
+        // Session Firebase active : sync Firestore avant restauration
+        await Storage.loadGlobalFromFirestore().catch(() => {});
         const savedUser = Storage.gget('currentUser');
         if (savedUser && !user) {
           console.log('[KadoLink] Session restaurée:', savedUser.email);
@@ -5084,8 +5085,13 @@ const App = () => {
     Storage.gset('currentUser', u);
     if (u.tenantId !== 'global') {
       const tenants = Storage.gget('tenants') || [];
-      const t = tenants.find(t => t.id === u.tenantId) || u.tenant;
-      setTenant(t);
+      var t = tenants.find(t => t.id === u.tenantId) || u.tenant;
+      if (!t && u.tenantId) {
+        await Storage.loadGlobalFromFirestore().catch(() => {});
+        var _rt = Storage.gget('tenants') || [];
+        t = _rt.find(t => t.id === u.tenantId) || u.tenant;
+      }
+      setTenant(t || null);
       // Appliquer branding sauvegardé
       const savedBranding = Storage.get(t.id, 'branding');
       if (savedBranding) applyBrandingToDOM(savedBranding);
