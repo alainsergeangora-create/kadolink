@@ -652,17 +652,17 @@ const initSeedData = async () => {
   if (Storage.gget('seed_done')) return;
 
   // Super Admin
-  {
-    const _sa = Storage.gget('superadmin');
-    if (!_sa) {
-      Storage.gset('superadmin', {
-        id: 'sa-001', matricule: 'SA-0001', pin: '123456',
-        name: 'Super Admin KadoLink', role: 'superadmin',
-        plan: 'Enterprise', mustChangePin: false, active: true,
-      });
-    } else if (_sa.plan !== 'Enterprise') {
-      Storage.gset('superadmin', Object.assign({}, _sa, { plan: 'Enterprise' }));
-    }
+  if (!Storage.gget('superadmin')) {
+    Storage.gset('superadmin', {
+      id: 'sa-001', matricule: 'SA-0001', pin: '123456',
+      name: 'Super Admin KadoLink', role: 'superadmin',
+      plan: 'Enterprise', mustChangePin: false, active: true,
+    });
+  }
+  if (Storage.gget('superadmin') && Storage.gget('superadmin').plan !== 'Enterprise') {
+    var _sa2 = Storage.gget('superadmin');
+    _sa2.plan = 'Enterprise';
+    Storage.gset('superadmin', _sa2);
   });
   }
 
