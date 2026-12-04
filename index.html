@@ -5009,7 +5009,7 @@ const App = () => {
 
   const [showLanding, setShowLanding] = React.useState(() => {
     const p = new URLSearchParams(window.location.search);
-    return p.get('page') === 'landing' || (!p.get('page') && !p.get('signup') && !p.get('verify') && !localStorage.getItem('kado_session'));
+    return p.get('page') === 'landing' || (!p.get('page') && !p.get('signup') && !p.get('verify') && !Storage.gget('currentUser'));
   });
 
   const [showCGU, setShowCGU] = React.useState(() => {
@@ -5022,7 +5022,7 @@ const App = () => {
 
   React.useEffect(() => {
     const handlePopState = () => {
-      if (!localStorage.getItem('kado_session')) {
+      if (!Storage.gget('currentUser')) {
         setShowSignup(false); setShowCGU(false); setShowPrivacy(false); setShowLanding(true);
       }
     };
@@ -5081,6 +5081,7 @@ const App = () => {
 
   const handleLogin = async (u) => {
     setUser(u);
+    setShowLanding(false);
     // Persister la session pour le reload
     Storage.gset('currentUser', u);
     if (u.tenantId !== 'global') {
@@ -5104,6 +5105,7 @@ const App = () => {
     Storage.gset('currentUser', null);
     setUser(null);
     setTenant(null);
+    setShowLanding(true);
     setPage('dashboard');
   };
 
