@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#21396D" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>KadoLink v4.3.2 — Plateforme de Cartes Cadeaux</title>
+  <title>KadoLink v4.3.3 — Plateforme de Cartes Cadeaux</title>
   <link rel="manifest" href="/manifest.json" />
 
   <!-- React 18 -->
@@ -317,7 +317,7 @@ const { useState, useEffect, useRef, useCallback, useMemo, createContext, useCon
 // CONSTANTES
 // ════════════════════════════════════════════════════════════════
 const BRAND = { primary: '#21396D', secondary: '#35A8E0', accent: '#F7D98D' };
-const APP_FOOTER = '© 2026 KadoLink v4.3.2 · Powered by Africa Smart Access (ASA)';
+const APP_FOOTER = '© 2026 KadoLink v4.3.3 · Powered by Africa Smart Access (ASA)';
 const APP_FOOTER_JSX = () => (
   <div className="text-center text-xs text-blue-200/50 space-y-1">
     <div>{APP_FOOTER}</div>
@@ -652,12 +652,18 @@ const initSeedData = async () => {
   if (Storage.gget('seed_done')) return;
 
   // Super Admin
-  if (!Storage.gget('superadmin')) {
-    Storage.gset('superadmin', {
-      id: 'sa-001', matricule: 'SA-0001', pin: '123456',
-      name: 'Super Admin KadoLink', role: 'superadmin', plan: 'Enterprise',
-      mustChangePin: false, active: true,
-    });
+  {
+    const _sa = Storage.gget('superadmin');
+    if (!_sa) {
+      Storage.gset('superadmin', {
+        id: 'sa-001', matricule: 'SA-0001', pin: '123456',
+        name: 'Super Admin KadoLink', role: 'superadmin',
+        plan: 'Enterprise', mustChangePin: false, active: true,
+      });
+    } else if (_sa.plan !== 'Enterprise') {
+      Storage.gset('superadmin', { ..._sa, plan: 'Enterprise' });
+    }
+  });
   }
 
   // Tenant démo
@@ -1445,7 +1451,7 @@ const LandingPage = ({ onLogin, onSignup }) => {
             </div>
           </div>
           <div className="border-t border-gray-800 pt-6 flex flex-col md:flex-row items-center justify-between gap-3 text-xs">
-            <span>© 2026 KadoLink v4.3.2 · Powered by Africa Smart Access (ASA)</span>
+            <span>© 2026 KadoLink v4.3.3 · Powered by Africa Smart Access (ASA)</span>
             <div className="flex gap-4">
               <a href="?page=cgu" className="hover:text-white transition">CGU</a>
               <a href="?page=privacy" className="hover:text-white transition">Confidentialité</a>
