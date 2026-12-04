@@ -5105,7 +5105,9 @@ const App = () => {
         const savedUser = Storage.gget('currentUser');
         if (savedUser && savedUser.id && !user) {
           console.log('[KadoLink] Session restaurée:', savedUser.email);
-          await restoreSession(savedUser);
+          // v4.4.6c: inline restoreSession (était hors scope)
+          if (FB_READY) { await Storage.loadGlobalFromFirestore().catch(() => {}); }
+          onLogin(savedUser);
         }
         setAppLoading(false);
       } else {
