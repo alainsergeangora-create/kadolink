@@ -1685,6 +1685,40 @@ const LoginPage = ({ onLogin }) => {
     // Charger les données depuis Firestore si disponible
     if (FB_READY) {
       await Storage.loadGlobalFromFirestore().catch(() => {});
+      // Si tenants toujours vide après loadGlobal → scanner Firestore directement (nouveau navigateur)
+      const tenantsAfterGlobal = Storage.gget('tenants') || [];
+      if (tenantsAfterGlobal.length === 0 && db) {
+        try {
+          const snap = await db.collection('tenants').get();
+          const remoteTenants = [];
+          snap.forEach(doc => remoteTenants.push({ id: doc.id, ...doc.data() }));
+          if (remoteTenants.length > 0) {
+            // Reconstruire la liste tenants depuis Firestore _data
+            const rebuilt = [];
+            for (const rt of remoteTenants) {
+              const dataSnap = await db.collection('tenants').doc(rt.id).collection('_data').doc('_meta').get().catch(() => null);
+              // Chercher _meta ou utiliser les données du doc racine
+              const metaSnap = await db.collection('tenants').doc(rt.id).collection('_data').get().catch(() => null);
+              let tenantMeta = null;
+              if (metaSnap) {
+                metaSnap.forEach(d => {
+                  if (d.id === 'users' || d.id === 'cards' || d.id === 'lots') {
+                    const raw = d.data()?.value;
+                    if (raw) {
+                      try { Storage._lsSet(rt.id, d.id, raw); } catch {}
+                    }
+                  }
+                });
+              }
+              // Reconstruire objet tenant depuis users
+              const usersRaw = Storage.get(rt.id, 'users');
+              const users = usersRaw ? (typeof usersRaw === 'string' ? JSON.parse(usersRaw) : usersRaw) : [];
+              rebuilt.push({ id: rt.id, name: rt.id, currency: 'FCFA', active: true, plan: 'Free', users });
+            }
+            Storage.gset('tenants', rebuilt);
+          }
+        } catch(e) { console.warn('Firestore tenant scan:', e); }
+      }
     }
 
     let found = null;
@@ -1695,16 +1729,16 @@ const LoginPage = ({ onLogin }) => {
       found = { ...sa, tenantId: 'global' };
     }
 
-    // 2. Tenant users
+    // 2. Tenant users (localStorage enrichi depuis Firestore ci-dessus)
     if (!found) {
       const tenants = Storage.gget('tenants') || [];
       for (const t of tenants) {
-        // Charger données du tenant depuis Firestore
         if (FB_READY) await Storage.loadFromFirestore(t.id).catch(() => {});
-        const users = Storage.get(t.id, 'users') || [];
+        const usersRaw = Storage.get(t.id, 'users');
+        const users = usersRaw ? (typeof usersRaw === 'string' ? (()=>{try{return JSON.parse(usersRaw)}catch{return []}})() : (Array.isArray(usersRaw)?usersRaw:[])) : [];
         const user = users.find(u => u.matricule === mat && u.pin === pin && u.active);
         if (user) {
-          found = { ...user, tenantId: t.id, tenantName: t.name, tenant: t };
+          found = { ...user, tenantId: t.id, tenantName: t.name || t.id, tenant: t };
           break;
         }
       }
