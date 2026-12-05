@@ -5147,8 +5147,8 @@ const PublicVerifyPage = ({ cardId: initialId, onBack }) => {
       if (card) { setResult({ card, tenant: t }); return; }
     }
     setResult({ card: null });
-  }, [cardId]);
-  const shareUrl = `${window.location.origin}${window.location.pathname}?verify=${encodeURIComponent(cardId)}`;
+  }, [code]);
+  const shareUrl = `${window.location.origin}${window.location.pathname}?verify=${encodeURIComponent(code)}`;
   const copyLink = () => {
     navigator.clipboard?.writeText(shareUrl).then(() => { setCopied(true); setTimeout(()=>setCopied(false),2000); });
   };
