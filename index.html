@@ -5140,14 +5140,7 @@ const PublicVerifyPage = ({ cardId: initialId, onBack }) => {
 
   React.useEffect(()=>{ if(initialId) handleVerify(initialId); return()=>stopScan(); },[]);
 
-  const tenants = Storage.gget('tenants') || [];
-    for (const t of tenants) {
-      const rawCards = Storage.get(t.id, 'cards'); const cards = Array.isArray(rawCards) ? rawCards : [];
-      const card = cards.find(c => c.id === cardId);
-      if (card) { setResult({ card, tenant: t }); return; }
-    }
-    setResult({ card: null });
-  }, [code]);
+}, [code]);
   const shareUrl = `${window.location.origin}${window.location.pathname}?verify=${encodeURIComponent(code)}`;
   const copyLink = () => {
     navigator.clipboard?.writeText(shareUrl).then(() => { setCopied(true); setTimeout(()=>setCopied(false),2000); });
