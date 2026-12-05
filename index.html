@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#21396D" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>KadoLink v4.4.8 — Plateforme de Cartes Cadeaux</title>
+  <title>KadoLink v4.4.9 — Plateforme de Cartes Cadeaux</title>
   <link rel="manifest" href="/manifest.json" />
 
   <!-- React 18 -->
@@ -338,7 +338,7 @@ const { useState, useEffect, useRef, useCallback, useMemo, createContext, useCon
 // CONSTANTES
 // ════════════════════════════════════════════════════════════════
 const BRAND = { primary: '#21396D', secondary: '#35A8E0', accent: '#F7D98D' };
-const APP_FOOTER = '© 2026 KadoLink v4.4.8 · Powered by Africa Smart Access (ASA)';
+ const APP_FOOTER = '© 2026 KadoLink v4.4.9 · Powered by Africa Smart Access (ASA)';
 const APP_FOOTER_JSX = () => (
   <div className="text-center text-xs text-blue-200/50 space-y-1">
     <div>{APP_FOOTER}</div>
@@ -1068,6 +1068,14 @@ const GiftCardVisual = ({ card, tenant, size = 'normal' }) => {
           <div className="bg-white/10 rounded-xl p-1 flex-shrink-0" ref={qrRef} style={{ minWidth: size === 'small' ? 66 : 94 }} />
         </div>
 
+        {/* Nominatif */}
+        {card.beneficiary && (
+          <div className="mt-0.5 border-t border-white/20 pt-1">
+            <div className="text-white/70 text-xs text-center opacity-70">POUR</div>
+            <div className="text-white font-bold text-center truncate" style={{fontSize:"0.75rem"}}>{card.beneficiary}</div>
+            {card.message && <div className="text-white/70 italic text-center truncate" style={{fontSize:"0.6rem"}}>"{card.message}"</div>}
+          </div>
+        )}
         {/* Footer — code complet, jamais tronqué */}
         <div className="mt-1">
           <div className="text-white/70 font-mono font-semibold tracking-wider break-all leading-tight pb-2"
@@ -1473,7 +1481,7 @@ const LandingPage = ({ onLogin, onSignup }) => {
             </div>
           </div>
           <div className="border-t border-gray-800 pt-6 flex flex-col md:flex-row items-center justify-between gap-3 text-xs">
-            <span>© 2026 KadoLink v4.4.8 · Powered by Africa Smart Access (ASA)</span>
+            <span>© 2026 KadoLink v4.4.9 · Powered by Africa Smart Access (ASA)</span>
             <div className="flex gap-4">
               <a href="?page=cgu" className="hover:text-white transition">CGU</a>
               <a href="?page=privacy" className="hover:text-white transition">Confidentialité</a>
@@ -1537,6 +1545,98 @@ const PrivacyPage = ({ onBack }) => (
     <div className="text-center py-6 text-xs text-gray-400">© 2026 KadoLink · Powered by Africa Smart Access (ASA)</div>
   </div>
 );
+
+// ════════════════════════════════════════════════════════════════
+// FIND CARD ACROSS TENANTS
+// ════════════════════════════════════════════════════════════════
+const findCardAcrossTenants = (code) => {
+  const tenants = Storage.gget('tenants') || [];
+  for (const t of tenants) {
+    const cards = Storage.get(t.id, 'cards') || [];
+    const card = cards.find(c => c.id === code || c.code === code);
+    if (card) return { card, tenant: t };
+  }
+  return null;
+};
+
+// ════════════════════════════════════════════════════════════════
+// SHARE CARD BUTTON (WhatsApp / SMS / Email)
+// ════════════════════════════════════════════════════════════════
+const ShareCardButton = ({ card, tenant }) => {
+  const [open, setOpen] = React.useState(false);
+  const beneficiary = card.beneficiary || '';
+  const greeting = beneficiary ? `Bonjour ${beneficiary},` : 'Bonjour,';
+  const verifyUrl = `https://kadolink.shop/?verify=${card.id}`;
+  const text = `${greeting}
+Voici votre carte cadeau KadoLink !
+Code : ${card.id}
+Montant : ${(card.value||card.amount||0).toLocaleString()} FCFA
+Vérifier : ${verifyUrl}`;
+  const waUrl = `https://wa.me/?text=${encodeURIComponent(text)}`;
+  const smsUrl = `sms:?body=${encodeURIComponent(text)}`;
+  const mailUrl = `mailto:?subject=${encodeURIComponent('Votre carte cadeau KadoLink')}&body=${encodeURIComponent(text)}`;
+  if (!open) return (
+    <button onClick={()=>setOpen(true)} className="px-2 py-1 rounded-lg bg-green-50 hover:bg-green-100 text-green-700 text-xs font-medium transition">📤 Envoyer</button>
+  );
+  return (
+    <div className="flex gap-1 flex-wrap">
+      <a href={waUrl} target="_blank" rel="noreferrer" className="px-2 py-1 rounded-lg bg-green-500 hover:bg-green-600 text-white text-xs font-medium transition">WhatsApp</a>
+      <a href={smsUrl} className="px-2 py-1 rounded-lg bg-blue-500 hover:bg-blue-600 text-white text-xs font-medium transition">SMS</a>
+      <a href={mailUrl} className="px-2 py-1 rounded-lg bg-gray-500 hover:bg-gray-600 text-white text-xs font-medium transition">Email</a>
+      <button onClick={()=>setOpen(false)} className="px-2 py-1 rounded-lg bg-gray-100 text-gray-500 text-xs font-medium transition">✕</button>
+    </div>
+  );
+};
+
+// ════════════════════════════════════════════════════════════════
+// EXPIRATION NOTIFICATIONS PANEL
+// ════════════════════════════════════════════════════════════════
+const ExpirationNotificationsPanel = ({ cards, onClose }) => {
+  const today = new Date(); const in30 = new Date(); in30.setDate(today.getDate()+30);
+  const expiring = cards.filter(c => c.status==='ACTIVE' && c.expiresAt && new Date(c.expiresAt) <= in30 && new Date(c.expiresAt) >= today);
+  const expired = cards.filter(c => c.status==='EXPIRED');
+  const groups = {};
+  expiring.forEach(c => { const d=c.expiresAt?.slice(0,10)||'?'; (groups[d]=groups[d]||[]).push(c); });
+  return (
+    <div className="fixed inset-0 bg-black/50 z-50 flex items-end justify-center" onClick={onClose}>
+      <div className="bg-white rounded-t-2xl w-full max-w-lg p-5 max-h-[80vh] overflow-y-auto" onClick={e=>e.stopPropagation()}>
+        <div className="flex justify-between items-center mb-4">
+          <h2 className="font-bold text-gray-800 text-lg">🔔 Notifications expiration</h2>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl">✕</button>
+        </div>
+        {expiring.length===0 && expired.length===0 && <p className="text-gray-500 text-sm text-center py-4">Aucune alerte d'expiration.</p>}
+        {expiring.length>0 && (
+          <div className="mb-4">
+            <div className="text-sm font-semibold text-orange-700 mb-2">⏳ {expiring.length} carte{expiring.length>1?'s':''} expirant dans 30j</div>
+            {Object.entries(groups).sort(([a],[b])=>a.localeCompare(b)).map(([date,cs])=>(
+              <div key={date} className="mb-2">
+                <div className="text-xs text-gray-500 mb-1">📅 {date}</div>
+                {cs.map(c=>(
+                  <div key={c.id} className="flex justify-between items-center bg-orange-50 rounded-lg px-3 py-1.5 mb-1 text-xs">
+                    <span className="font-mono text-gray-700">{c.id.slice(-8)}</span>
+                    <span className="text-orange-600 font-medium">{(c.value||c.amount||0).toLocaleString()} FCFA</span>
+                    {c.beneficiary && <span className="text-blue-600">👤 {c.beneficiary}</span>}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
+        {expired.length>0 && (
+          <div>
+            <div className="text-sm font-semibold text-red-700 mb-2">🔴 {expired.length} carte{expired.length>1?'s':''} expirée{expired.length>1?'s':''}</div>
+            {expired.slice(0,10).map(c=>(
+              <div key={c.id} className="flex justify-between items-center bg-red-50 rounded-lg px-3 py-1.5 mb-1 text-xs">
+                <span className="font-mono text-gray-700">{c.id.slice(-8)}</span>
+                <span className="text-red-600">{c.expiresAt?.slice(0,10)||'?'}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
 
 // ════════════════════════════════════════════════════════════════
 // LOGIN PAGE
@@ -2329,6 +2429,7 @@ const SuperAdminDashboard = () => {
 // ════════════════════════════════════════════════════════════════
 const AdminDashboard = ({ user }) => {
   const { tenant } = useApp();
+  const [showExpirationPanel, setShowExpirationPanel] = React.useState(false);
   const [cards, setCards] = useState(() => Storage.get(user.tenantId, 'cards') || []);
   const [lots, setLots] = useState(() => Storage.get(user.tenantId, 'lots') || []);
   const [users, setUsers] = useState(() => Storage.get(user.tenantId, 'users') || []);
@@ -2410,7 +2511,16 @@ const AdminDashboard = ({ user }) => {
     <div className="p-4 space-y-5 fade-in">
       <div className="bg-gradient-to-r from-primary to-secondary rounded-2xl p-5 text-white">
         <div className="text-sm opacity-80">Admin · {tenant?.name}</div>
-        <div className="text-xl font-black mt-1">Tableau de bord</div>
+        <div className="flex justify-between items-center mt-1">
+          <div className="text-xl font-black">Tableau de bord</div>
+          <button onClick={()=>setShowExpirationPanel(true)} className="relative p-2 rounded-xl bg-white/10 hover:bg-white/20 transition">
+            <span className="text-xl">🔔</span>
+            {cards.filter(c=>c.status==='EXPIRED'||(c.status==='ACTIVE'&&c.expiresAt&&new Date(c.expiresAt)<=new Date(Date.now()+30*86400000))).length>0 && (
+              <span className="absolute -top-1 -right-1 bg-red-500 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center font-bold">{cards.filter(c=>c.status==='EXPIRED'||(c.status==='ACTIVE'&&c.expiresAt&&new Date(c.expiresAt)<=new Date(Date.now()+30*86400000))).length}</span>
+            )}
+          </button>
+        </div>
+        {showExpirationPanel && <ExpirationNotificationsPanel cards={cards} onClose={()=>setShowExpirationPanel(false)} />
         <div className="text-sm opacity-70 mt-1">{today()}</div>
       </div>
 
@@ -2958,7 +3068,7 @@ const LotsPage = ({ user }) => {
   const [lots, setLots] = useState(() => Storage.get(user.tenantId, 'lots') || []);
   const [showNew, setShowNew] = useState(false);
   const [generating, setGenerating] = useState(false);
-  const [form, setForm] = useState({ name: `LOT-${new Date().toISOString().slice(0,7).replace('-','')}`, assignedTo: '', hasExpiry: true, expiresAt: '', quantities: {} });
+  const [form, setForm] = useState({ name: `LOT-${new Date().toISOString().slice(0,7).replace('-','')}`, assignedTo: '', hasExpiry: true, expiresAt: '', quantities: {}, nominatif: false, beneficiary: '', message: '' });
 
   const users = Storage.get(user.tenantId, 'users') || [];
   const agents = users.filter(u => u.role === 'agent' || u.role === 'partner');
@@ -3001,6 +3111,8 @@ const LotsPage = ({ user }) => {
           status: 'ACTIVE', assignedTo: form.assignedTo,
           createdAt: today(), expiresAt: form.hasExpiry ? form.expiresAt : null,
           redeemedAt: null, redeemedBy: null,
+          beneficiary: form.nominatif && form.beneficiary ? form.beneficiary.trim() : null,
+          message: form.nominatif && form.message ? form.message.trim() : null,
         });
       }
     }
@@ -3009,7 +3121,7 @@ const LotsPage = ({ user }) => {
     saveLots([...lots, newLot]);
     setGenerating(false);
     setShowNew(false);
-    setForm({ name: `LOT-${new Date().toISOString().slice(0,7).replace('-','')}`, assignedTo: '', hasExpiry: true, expiresAt: '', quantities: {} });
+    setForm({ name: `LOT-${new Date().toISOString().slice(0,7).replace('-','')}`, assignedTo: '', hasExpiry: true, expiresAt: '', quantities: {}, nominatif: false, beneficiary: '', message: '' });
     alert(`✅ Lot créé : ${newCards.length} cartes générées`);
   };
 
@@ -3139,6 +3251,18 @@ const LotsPage = ({ user }) => {
               </div>
             </div>
 
+            <div className="flex items-center gap-3">
+              <input type="checkbox" id="nominatif" checked={form.nominatif}
+                onChange={e => setForm(f => ({...f, nominatif:e.target.checked, beneficiary:"", message:""}))}
+                className="rounded" />
+              <label htmlFor="nominatif" className="text-sm text-gray-700">Carte nominative (nom bénéficiaire imprimé)</label>
+            </div>
+            {form.nominatif && (
+              <div className="mt-1 space-y-2 pl-4 border-l-2 border-blue-200">
+                <input className="w-full border rounded px-2 py-1 text-sm" placeholder="Nom du bénéficiaire *" value={form.beneficiary} onChange={e=>setForm(f=>({...f,beneficiary:e.target.value}))} />
+                <input className="w-full border rounded px-2 py-1 text-sm" placeholder="Message personnalisé (optionnel)" value={form.message} onChange={e=>setForm(f=>({...f,message:e.target.value}))} />
+              </div>
+            )}
             <div className="flex items-center gap-3">
               <input type="checkbox" id="hasExpiry" checked={form.hasExpiry}
                 onChange={e => setForm(f => ({...f, hasExpiry: e.target.checked}))} className="rounded" />
@@ -3464,7 +3588,12 @@ const CardsPage = ({ user }) => {
   return (
     <div className="p-4 space-y-4 fade-in">
       <div className="flex items-center justify-between flex-wrap gap-2">
-        <h2 className="font-bold text-primary text-lg">Cartes ({filtered.length})</h2>
+        <div>
+          <h2 className="font-bold text-primary text-lg">Cartes ({filtered.length})</h2>
+          {myCards.filter(c => c.beneficiary).length > 0 && (
+            <div className="text-xs text-blue-600 font-medium">{myCards.filter(c => c.beneficiary).length} nominative{myCards.filter(c => c.beneficiary).length > 1 ? 's' : ''}</div>
+          )}
+        </div>
         {user.role === 'admin' && lots.length > 0 && (
           <div className="flex items-center gap-2">
             <select
@@ -3531,6 +3660,7 @@ const CardsPage = ({ user }) => {
                 {card.redeemedAt && <div className="text-xs text-green-600">✅ Utilisé le {fmtDate(card.redeemedAt)}</div>}
 
                 <div className="flex gap-1.5 flex-wrap pt-1">
+                  <ShareCardButton card={card} tenant={tenant} />
                   {['PDF','PNG','JPEG','WebP'].map(fmt => (
                     <button key={fmt}
                       disabled={exporting === `${card.id}-${fmt}`}
@@ -4963,11 +5093,54 @@ const StatsPage = ({ user }) => {
 // ════════════════════════════════════════════════════════════════
 // PUBLIC VERIFY PAGE
 // ════════════════════════════════════════════════════════════════
-const PublicVerifyPage = ({ cardId, onBack }) => {
+const PublicVerifyPage = ({ cardId: initialId, onBack }) => {
+  const [code, setCode] = React.useState(initialId || '');
   const [result, setResult] = React.useState(null);
-  const [copied, setCopied] = React.useState(false);
-  React.useEffect(() => {
-    const tenants = Storage.gget('tenants') || [];
+  const [scanning, setScanning] = React.useState(false);
+  const [error, setError] = React.useState('');
+  const videoRef = React.useRef(null);
+  const streamRef = React.useRef(null);
+
+  const stopScan = () => {
+    if (streamRef.current) { streamRef.current.getTracks().forEach(t=>t.stop()); streamRef.current=null; }
+    setScanning(false);
+  };
+
+  const startScan = async () => {
+    setError(''); setResult(null);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+      streamRef.current = stream; setScanning(true);
+      setTimeout(()=>{ if(videoRef.current){ videoRef.current.srcObject=stream; videoRef.current.play(); scanLoop(); }},200);
+    } catch(e){ setError('Caméra non disponible. Saisissez le code manuellement.'); }
+  };
+
+  const scanLoop = () => {
+    const v = videoRef.current; if(!v||!streamRef.current) return;
+    if(v.readyState>=2){
+      const canvas=document.createElement('canvas'); canvas.width=v.videoWidth; canvas.height=v.videoHeight;
+      const ctx=canvas.getContext('2d'); ctx.drawImage(v,0,0);
+      const imgData=ctx.getImageData(0,0,canvas.width,canvas.height);
+      if(window.jsQR){ const qr=window.jsQR(imgData.data,imgData.width,imgData.height);
+        if(qr){ stopScan(); handleVerify(qr.data); return; }
+      }
+    }
+    if(streamRef.current) requestAnimationFrame(scanLoop);
+  };
+
+  const handleVerify = (codeToCheck) => {
+    const val = (codeToCheck||code).trim(); if(!val){ setError('Entrez un code.'); return; }
+    setError(''); setResult(null);
+    const found = findCardAcrossTenants(val);
+    if(!found){ setResult({ok:false,msg:'Carte introuvable.'}); return; }
+    const {card,tenant} = found;
+    const st = card.status==='ACTIVE'?'✅ Valide':card.status==='REDEEMED'?'🔄 Utilisée':card.status==='EXPIRED'?'🔴 Expirée':'⚠️ '+card.status;
+    setResult({ok:card.status==='ACTIVE',status:st,card,tenant});
+  };
+
+  React.useEffect(()=>{ if(initialId) handleVerify(initialId); return()=>stopScan(); },[]);
+
+  const tenants = Storage.gget('tenants') || [];
     for (const t of tenants) {
       const rawCards = Storage.get(t.id, 'cards'); const cards = Array.isArray(rawCards) ? rawCards : [];
       const card = cards.find(c => c.id === cardId);
