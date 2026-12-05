@@ -2520,7 +2520,7 @@ const AdminDashboard = ({ user }) => {
             )}
           </button>
         </div>
-        {showExpirationPanel && <ExpirationNotificationsPanel cards={cards} onClose={()=>setShowExpirationPanel(false)} />
+        {showExpirationPanel && <ExpirationNotificationsPanel cards={cards} onClose={()=>setShowExpirationPanel(false)} />}
         <div className="text-sm opacity-70 mt-1">{today()}</div>
       </div>
 
